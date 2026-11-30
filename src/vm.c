@@ -227,7 +227,13 @@ static Py68Status py68_vm_unpack(Py68Runtime *runtime, Py68U16 count)
             is_tuple = 1;
         } else if (sequence.as.object->type == PY68_OBJECT_STRING) {
             string = (Py68String *)sequence.as.object;
-            actual = string->length;
+            status = py68_string_codepoint_length(string, &actual);
+            if (status != PY68_STATUS_OK) {
+                py68_value_release(runtime, sequence);
+                py68_vm_error(runtime, PY68_ERROR_VALUE,
+                              "string contains invalid UTF-8");
+                return PY68_STATUS_RUNTIME_ERROR;
+            }
             is_string = 1;
         }
     }

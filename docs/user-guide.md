@@ -137,7 +137,7 @@ modules noted below. Full argument semantics are in
 | --- | --- | --- |
 | Output / input | `print`, `input` | `input([prompt])` returns one line without the trailing newline. |
 | Collections | `len`, `range`, `list`, `tuple`, `dict`, `set`, `list_append`, `list_pop`, `sorted`, `iter`, `next` | `iter`/`next` share the `for`-loop cursor, also accept generators, and raise `StopIteration`. `list`/`tuple`/`set`/`sorted` consume a generator argument. |
-| Conversion / inspection | `int`, `float`, `str`, `bool`, `abs`, `min`, `max`, `sum`, `ord`, `chr`, `repr`, `ascii`, `format`, `maketrans`, `all`, `any` | `ord`/`chr` operate on one byte (`0..255`); `format` supports a minimal int subset. `sum`/`all`/`any` consume a generator argument; `min`/`max` take two values and do not. |
+| Conversion / inspection | `int`, `float`, `str`, `bool`, `abs`, `min`, `max`, `sum`, `ord`, `chr`, `repr`, `ascii`, `format`, `maketrans`, `all`, `any` | `ord`/`chr` operate on one Unicode scalar value (`chr` excludes surrogates); `format` supports a minimal int subset. `sum`/`all`/`any` consume a generator argument; `min`/`max` take two values and do not. |
 | File I/O | `fopen`, `fclose`, `fread`, `freadline`, `fwrite`, `exists`, `remove`, `rename` | `fopen(path, mode)` accepts `r`/`w`/`a`/`rb`/`wb`/`ab`; file handles support `with fopen(...) as f:`. |
 | Environment (host) | `getenv`, `setenv`, `unsetenv` | Host process environment only. |
 | Amiga assigns | `assign_get`, `assign_add`, `assign_remove` | AmigaDOS logical assigns; Amiga build only. |
@@ -204,7 +204,7 @@ decisions.
 | Area | Standard Python | Python68K |
 | --- | --- | --- |
 | Numeric types | Arbitrary-precision `int`, `float` (double), `complex` | Checked 32-bit `int` (raises `OverflowError`), binary32 `float` (no NaN/Inf), no `complex` |
-| Strings | Unicode `str`, separate `bytes`/`bytearray` | 8-bit `str` only; no `bytes`, `bytearray`, or `encode`/`decode` |
+| Strings | Unicode `str`, separate `bytes`/`bytearray` | UTF-8 `str`; core code-point operations; other `str` methods are not yet fully Unicode-aware; no `bytes`/`bytearray`/encoding |
 | Classes | `class`, instances, single inheritance, `__init__`, bound methods | Language Level 0.8; no MI/`super()`/descriptors |
 | Functions | Closures, nested `def`, `*args`/`**kwargs`, default/keyword args | `def` without nesting or closures; methods are positional-only |
 | Iteration | Generators with `send`/`throw`/`close`/`yield from`, `enumerate`, `reversed` | `yield` generators and generator expressions (free variables snapshotted at creation), comprehensions, `iter`/`next`; no `send`/`throw`/`close`/`yield from` |
@@ -223,7 +223,9 @@ no scheduled release; treat scripts depending on them as unsupported until
 `language-reference.md` records otherwise:
 
 - Multiple inheritance, metaclasses, `super()`, descriptors/`property`, operator dunders.
-- Unicode text and the `bytes`/`bytearray` types.
+- Complete Unicode-aware string methods, identifiers, isolated surrogate code
+  points, and the `bytes`/`bytearray`/encoding APIs. Core code-point string
+  operations are implemented as of D-0051.
 - Generator `send`/`throw`/`close()`, `yield from`, and `yield` as an expression.
 - Closures and nested `def` outside class methods (generator expressions snapshot enclosing locals
   instead of capturing them).

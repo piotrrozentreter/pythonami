@@ -39,7 +39,8 @@ Executable name: `pythonami`
 - Sets: `{a, b}`, `set()`, `.add` / `.remove` / `.discard`
 - Comprehensions (0.6): `[expr for x in iterable if cond]`, nested `for`,
   `{expr for ...}`, `{k: v for ...}`. Targets bind like `for` (no nested scope).
-- Strings: literals, concat, index, slice, `len`
+- Strings: UTF-8 literals/escapes, concat, code-point index/slice/iteration,
+  unpacking, `len`, Unicode-scalar `ord`/`chr`
 - Limited attributes (`obj.name` → bound method or module export)
 - `range(stop)`, `range(start, stop)`, `range(start, stop, step)`
 
@@ -109,7 +110,15 @@ including the Intuition/ASL tools and OS-cooperative graphics extension; see
 - Error reporting with frame traceback
 
 ### Not in 0.8.1
-Multiple inheritance, metaclasses, `super()`, descriptors, operator dunders, Unicode, bytes, generator `send` / `throw` / `close()` / `yield from`, closures, nested `def` outside methods, method-style `open()` / `file.read()` / keyword `encoding=` / `FileNotFoundError` (planned beyond 0.8; `fopen` remains), seek, relative imports, `from x import *`, Amiga `ENV:` GetVar/SetVar, frozen emulator/hardware differential sign-off.
+Complete Unicode-aware string methods (including case mapping/classification,
+search indices, and identifiers), isolated surrogate code points,
+`bytes`/`bytearray`/encoding, multiple inheritance,
+metaclasses, `super()`, descriptors, operator dunders, generator `send` /
+`throw` / `close()` / `yield from`, closures, nested `def` outside methods,
+method-style `open()` / `file.read()` / keyword `encoding=` /
+`FileNotFoundError` (planned beyond 0.8; `fopen` remains), seek, relative
+imports, `from x import *`, Amiga `ENV:` GetVar/SetVar, frozen
+emulator/hardware differential sign-off.
 
 ---
 

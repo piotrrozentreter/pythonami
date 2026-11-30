@@ -67,6 +67,12 @@ int main(void)
     passed &= check(tokens.items[7].location.length == 4,
                     "integer token span is tracked");
     py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(tokenize(&allocator, "value = '\\u00e9\\U0001F642'\n",
+                             &tokens, &error),
+                    "Unicode escape literals tokenize");
+    passed &= check(tokens.items[2].kind == PY68_TOKEN_STRING,
+                    "Unicode escape token is a string");
+    py68_token_array_destroy(&allocator, &tokens);
 
     passed &= check(!tokenize(&allocator, "\tvalue = 1\n", &tokens, &error),
                     "leading tabs are rejected");

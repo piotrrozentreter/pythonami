@@ -95,28 +95,88 @@ static Py68Status py68_sm_require_self(Py68Runtime *runtime,
     return PY68_STATUS_OK;
 }
 
-static Py68I32 py68_sm_clamp_index(Py68I32 index, Py68U32 length)
+typedef struct Py68StringSearchRange {
+    Py68U32 start;
+    Py68U32 end;
+    Py68U32 codepoint_start;
+    Py68U32 codepoint_end;
+    int empty_range;
+} Py68StringSearchRange;
+
+static Py68Status py68_sm_search_range(Py68Runtime *runtime, Py68String *self,
+                                       Py68U16 argument_count,
+                                       Py68Value *arguments,
+                                       Py68StringSearchRange *range)
 {
-    if (index < 0) {
-        index += (Py68I32)length;
-        if (index < 0) index = 0;
-    } else if ((Py68U32)index > length) {
-        index = (Py68I32)length;
+    Py68U32 length;
+    Py68I32 start = 0;
+    Py68I32 end;
+    if (py68_string_codepoint_length(self, &length) != PY68_STATUS_OK) {
+        py68_sm_error(runtime, PY68_ERROR_VALUE, "string contains invalid UTF-8");
+        return PY68_STATUS_RUNTIME_ERROR;
     }
-    return index;
+    end = (Py68I32)length;
+    if (argument_count >= 3) {
+        if (arguments[2].type != PY68_VALUE_INT &&
+            arguments[2].type != PY68_VALUE_BOOL) {
+            py68_sm_error(runtime, PY68_ERROR_TYPE, "slice indices must be int");
+            return PY68_STATUS_RUNTIME_ERROR;
+        }
+        start = arguments[2].as.integer;
+    }
+    if (argument_count == 4) {
+        if (arguments[3].type != PY68_VALUE_INT &&
+            arguments[3].type != PY68_VALUE_BOOL) {
+            py68_sm_error(runtime, PY68_ERROR_TYPE, "slice indices must be int");
+            return PY68_STATUS_RUNTIME_ERROR;
+        }
+        end = arguments[3].as.integer;
+    }
+    if (start < 0) {
+        start += (Py68I32)length;
+        if (start < 0) start = 0;
+    }
+    if (end < 0) {
+        end += (Py68I32)length;
+        if (end < 0) end = 0;
+    }
+    if ((Py68U32)end > length) end = (Py68I32)length;
+    range->empty_range = (Py68U32)start > length || start > end;
+    if (range->empty_range) {
+        range->start = range->end = 0;
+        range->codepoint_start = range->codepoint_end = 0;
+        return PY68_STATUS_OK;
+    }
+    range->codepoint_start = (Py68U32)start;
+    range->codepoint_end = (Py68U32)end;
+    if (py68_string_byte_offset(self, (Py68U32)start, &range->start) !=
+            PY68_STATUS_OK ||
+        py68_string_byte_offset(self, (Py68U32)end, &range->end) !=
+            PY68_STATUS_OK) {
+        py68_sm_error(runtime, PY68_ERROR_VALUE, "string contains invalid UTF-8");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    return PY68_STATUS_OK;
 }
 
-static void py68_sm_normalize_range(Py68U32 length, int has_start,
-                                    Py68I32 start, int has_end, Py68I32 end,
-                                    Py68U32 *out_start, Py68U32 *out_end)
+static int py68_sm_valid_text(Py68Runtime *runtime, Py68String *string)
 {
-    Py68I32 s = has_start ? start : 0;
-    Py68I32 e = has_end ? end : (Py68I32)length;
-    s = py68_sm_clamp_index(s, length);
-    e = py68_sm_clamp_index(e, length);
-    if (e < s) e = s;
-    *out_start = (Py68U32)s;
-    *out_end = (Py68U32)e;
+    Py68U32 length;
+    if (py68_string_codepoint_length(string, &length) == PY68_STATUS_OK)
+        return 1;
+    py68_sm_error(runtime, PY68_ERROR_VALUE, "string contains invalid UTF-8");
+    return 0;
+}
+
+static Py68I32 py68_sm_search_index(Py68String *self, Py68I32 byte_index)
+{
+    Py68U32 pos;
+    Py68I32 index = 0;
+    if (byte_index < 0) return -1;
+    for (pos = 0; pos < (Py68U32)byte_index; ++pos) {
+        if (((Py68U8)self->data[pos] & 0xc0) != 0x80) ++index;
+    }
+    return index;
 }
 
 static int py68_sm_bytes_equal(const char *a, const char *b, Py68U32 length)
@@ -269,39 +329,16 @@ static Py68Status py68_sm_parse_sub_range(Py68Runtime *runtime,
                                           Py68U16 argument_count,
                                           Py68Value *arguments,
                                           Py68String **self, Py68String **sub,
-                                          Py68U32 *start, Py68U32 *end)
+                                          Py68StringSearchRange *range)
 {
-    int has_start = 0;
-    int has_end = 0;
-    Py68I32 start_i = 0;
-    Py68I32 end_i = 0;
     if (py68_sm_require_self(runtime, argument_count, arguments, 2, 4, self) !=
         PY68_STATUS_OK)
         return PY68_STATUS_RUNTIME_ERROR;
     if (!py68_sm_require_string(runtime, arguments[1], sub,
                                 "substring must be a string"))
         return PY68_STATUS_RUNTIME_ERROR;
-    if (argument_count >= 3) {
-        if (arguments[2].type != PY68_VALUE_INT &&
-            arguments[2].type != PY68_VALUE_BOOL) {
-            py68_sm_error(runtime, PY68_ERROR_TYPE, "slice indices must be int");
-            return PY68_STATUS_RUNTIME_ERROR;
-        }
-        has_start = 1;
-        start_i = arguments[2].as.integer;
-    }
-    if (argument_count == 4) {
-        if (arguments[3].type != PY68_VALUE_INT &&
-            arguments[3].type != PY68_VALUE_BOOL) {
-            py68_sm_error(runtime, PY68_ERROR_TYPE, "slice indices must be int");
-            return PY68_STATUS_RUNTIME_ERROR;
-        }
-        has_end = 1;
-        end_i = arguments[3].as.integer;
-    }
-    py68_sm_normalize_range((*self)->length, has_start, start_i, has_end, end_i,
-                            start, end);
-    return PY68_STATUS_OK;
+    if (!py68_sm_valid_text(runtime, *sub)) return PY68_STATUS_RUNTIME_ERROR;
+    return py68_sm_search_range(runtime, *self, argument_count, arguments, range);
 }
 
 Py68Status py68_attr_string_find(Py68Runtime *runtime, Py68U16 argument_count,
@@ -309,14 +346,15 @@ Py68Status py68_attr_string_find(Py68Runtime *runtime, Py68U16 argument_count,
 {
     Py68String *self;
     Py68String *sub;
-    Py68U32 start;
-    Py68U32 end;
+    Py68StringSearchRange range;
+    Py68I32 found;
     if (py68_sm_parse_sub_range(runtime, argument_count, arguments, &self, &sub,
-                                &start, &end) != PY68_STATUS_OK)
+                                &range) != PY68_STATUS_OK)
         return PY68_STATUS_RUNTIME_ERROR;
-    *result = py68_value_int(py68_sm_find_bytes(self->data,
-                                                sub->data, sub->length, start,
-                                                end));
+    found = range.empty_range ? -1 :
+        py68_sm_find_bytes(self->data, sub->data, sub->length,
+                           range.start, range.end);
+    *result = py68_value_int(py68_sm_search_index(self, found));
     return PY68_STATUS_OK;
 }
 
@@ -325,14 +363,15 @@ Py68Status py68_attr_string_rfind(Py68Runtime *runtime, Py68U16 argument_count,
 {
     Py68String *self;
     Py68String *sub;
-    Py68U32 start;
-    Py68U32 end;
+    Py68StringSearchRange range;
+    Py68I32 found;
     if (py68_sm_parse_sub_range(runtime, argument_count, arguments, &self, &sub,
-                                &start, &end) != PY68_STATUS_OK)
+                                &range) != PY68_STATUS_OK)
         return PY68_STATUS_RUNTIME_ERROR;
-    *result = py68_value_int(py68_sm_rfind_bytes(self->data,
-                                                 sub->data, sub->length, start,
-                                                 end));
+    found = range.empty_range ? -1 :
+        py68_sm_rfind_bytes(self->data, sub->data, sub->length,
+                            range.start, range.end);
+    *result = py68_value_int(py68_sm_search_index(self, found));
     return PY68_STATUS_OK;
 }
 
@@ -367,22 +406,26 @@ Py68Status py68_attr_string_count(Py68Runtime *runtime, Py68U16 argument_count,
 {
     Py68String *self;
     Py68String *sub;
-    Py68U32 start;
-    Py68U32 end;
+    Py68StringSearchRange range;
     Py68U32 count = 0;
     Py68U32 pos;
     if (py68_sm_parse_sub_range(runtime, argument_count, arguments, &self, &sub,
-                                &start, &end) != PY68_STATUS_OK)
+                                &range) != PY68_STATUS_OK)
         return PY68_STATUS_RUNTIME_ERROR;
-    if (sub->length == 0) {
-        *result = py68_value_int((Py68I32)(end - start + 1));
+    if (range.empty_range) {
+        *result = py68_value_int(0);
         return PY68_STATUS_OK;
     }
-    pos = start;
-    while (pos + sub->length <= end) {
+    if (sub->length == 0) {
+        *result = py68_value_int((Py68I32)(range.codepoint_end -
+                                           range.codepoint_start + 1));
+        return PY68_STATUS_OK;
+    }
+    pos = range.start;
+    while (sub->length <= range.end - pos) {
         Py68I32 found =
             py68_sm_find_bytes(self->data, sub->data, sub->length,
-                               pos, end);
+                               pos, range.end);
         if (found < 0) break;
         ++count;
         pos = (Py68U32)found + sub->length;
@@ -412,42 +455,22 @@ static Py68Status py68_sm_startswith_endswith(Py68Runtime *runtime,
                                               Py68Value *result, int is_start)
 {
     Py68String *self;
-    Py68U32 start;
-    Py68U32 end;
-    int has_start = 0;
-    int has_end = 0;
-    Py68I32 start_i = 0;
-    Py68I32 end_i = 0;
+    Py68StringSearchRange range;
     Py68Value prefix;
     if (py68_sm_require_self(runtime, argument_count, arguments, 2, 4, &self) !=
         PY68_STATUS_OK)
         return PY68_STATUS_RUNTIME_ERROR;
     prefix = arguments[1];
-    if (argument_count >= 3) {
-        if (arguments[2].type != PY68_VALUE_INT &&
-            arguments[2].type != PY68_VALUE_BOOL) {
-            py68_sm_error(runtime, PY68_ERROR_TYPE, "slice indices must be int");
-            return PY68_STATUS_RUNTIME_ERROR;
-        }
-        has_start = 1;
-        start_i = arguments[2].as.integer;
-    }
-    if (argument_count == 4) {
-        if (arguments[3].type != PY68_VALUE_INT &&
-            arguments[3].type != PY68_VALUE_BOOL) {
-            py68_sm_error(runtime, PY68_ERROR_TYPE, "slice indices must be int");
-            return PY68_STATUS_RUNTIME_ERROR;
-        }
-        has_end = 1;
-        end_i = arguments[3].as.integer;
-    }
-    py68_sm_normalize_range(self->length, has_start, start_i, has_end, end_i,
-                            &start, &end);
+    if (py68_sm_search_range(runtime, self, argument_count, arguments, &range) !=
+        PY68_STATUS_OK)
+        return PY68_STATUS_RUNTIME_ERROR;
     if (prefix.type == PY68_VALUE_OBJECT && prefix.as.object != NULL &&
         prefix.as.object->type == PY68_OBJECT_STRING) {
         Py68String *p = (Py68String *)prefix.as.object;
-        *result = py68_value_bool(is_start ? py68_sm_prefix_at(self, p, start, end)
-                                           : py68_sm_suffix_at(self, p, start, end));
+        if (!py68_sm_valid_text(runtime, p)) return PY68_STATUS_RUNTIME_ERROR;
+        *result = py68_value_bool(!range.empty_range &&
+            (is_start ? py68_sm_prefix_at(self, p, range.start, range.end)
+                      : py68_sm_suffix_at(self, p, range.start, range.end)));
         return PY68_STATUS_OK;
     }
     if (prefix.type == PY68_VALUE_OBJECT && prefix.as.object != NULL &&
@@ -459,8 +482,10 @@ static Py68Status py68_sm_startswith_endswith(Py68Runtime *runtime,
             if (!py68_sm_require_string(runtime, tuple->items[index], &p,
                                         "tuple item must be a string"))
                 return PY68_STATUS_RUNTIME_ERROR;
-            if (is_start ? py68_sm_prefix_at(self, p, start, end)
-                         : py68_sm_suffix_at(self, p, start, end)) {
+            if (!py68_sm_valid_text(runtime, p)) return PY68_STATUS_RUNTIME_ERROR;
+            if (!range.empty_range &&
+                (is_start ? py68_sm_prefix_at(self, p, range.start, range.end)
+                          : py68_sm_suffix_at(self, p, range.start, range.end))) {
                 *result = py68_value_bool(1);
                 return PY68_STATUS_OK;
             }
@@ -1063,6 +1088,8 @@ Py68Status py68_attr_string_replace(Py68Runtime *runtime,
     Py68U32 length = 0;
     char *buffer;
     Py68U32 pos = 0;
+    Py68U32 match_count = 0;
+    Py68U32 character_count;
     Py68I32 replacements = 0;
     Py68String *out;
     Py68Status status;
@@ -1081,20 +1108,39 @@ Py68Status py68_attr_string_replace(Py68Runtime *runtime,
         }
         count = arguments[3].as.integer;
     }
+    if (!py68_sm_valid_text(runtime, self) ||
+        !py68_sm_valid_text(runtime, old_s) ||
+        !py68_sm_valid_text(runtime, new_s))
+        return PY68_STATUS_RUNTIME_ERROR;
     if (count == 0) {
         status = py68_string_new_copy(runtime, self->data, self->length, &out);
         if (status != PY68_STATUS_OK) return status;
         *result = py68_value_from_object(&out->base);
         return PY68_STATUS_OK;
     }
-    capacity = self->length + 1;
-    if (new_s->length > old_s->length && old_s->length == 0)
-        capacity = self->length * (new_s->length + 1) + new_s->length + 1;
-    else if (new_s->length > old_s->length)
-        capacity = self->length +
-                   (self->length / (old_s->length == 0 ? 1 : old_s->length) + 1) *
-                       (new_s->length - old_s->length) +
-                   1;
+    if (old_s->length == 0) {
+        status = py68_string_codepoint_length(self, &character_count);
+        if (status != PY68_STATUS_OK) return status;
+        match_count = character_count + 1;
+        if (count >= 0 && match_count > (Py68U32)count)
+            match_count = (Py68U32)count;
+    } else {
+        while (pos <= self->length && (count < 0 || match_count < (Py68U32)count)) {
+            Py68I32 found = py68_sm_find_bytes(self->data, old_s->data,
+                                               old_s->length, pos, self->length);
+            if (found < 0) break;
+            ++match_count;
+            pos = (Py68U32)found + old_s->length;
+        }
+    }
+    capacity = self->length - match_count * old_s->length;
+    if (new_s->length != 0 &&
+        match_count > ((Py68U32)~(Py68U32)0 - 1 - capacity) / new_s->length) {
+        py68_sm_error(runtime, PY68_ERROR_OVERFLOW, "replacement result too large");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    capacity += match_count * new_s->length + 1;
+    pos = 0;
     buffer = (char *)py68_alloc(&runtime->allocator, PY68_MEM_TEMP, capacity);
     if (buffer == NULL) return PY68_STATUS_MEMORY_ERROR;
     if (old_s->length == 0) {
@@ -1114,6 +1160,9 @@ Py68Status py68_attr_string_replace(Py68Runtime *runtime,
             ++replacements;
             if (pos == self->length) break;
             buffer[length++] = self->data[pos++];
+            while (pos < self->length &&
+                   ((Py68U8)self->data[pos] & 0xc0) == 0x80)
+                buffer[length++] = self->data[pos++];
         }
     } else {
         while (pos <= self->length) {
@@ -1150,43 +1199,59 @@ Py68Status py68_attr_string_replace(Py68Runtime *runtime,
 }
 
 static Py68Status py68_sm_get_fillchar(Py68Runtime *runtime, Py68Value value,
-                                       char *fill)
+                                       const char **fill, Py68U32 *fill_length)
 {
     Py68String *string;
+    Py68U32 length;
     if (!py68_sm_require_string(runtime, value, &string,
                                 "fillchar must be a string"))
         return PY68_STATUS_RUNTIME_ERROR;
-    if (string->length != 1) {
+    if (py68_string_codepoint_length(string, &length) != PY68_STATUS_OK) {
+        py68_sm_error(runtime, PY68_ERROR_VALUE, "string contains invalid UTF-8");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    if (length != 1) {
         py68_sm_error(runtime, PY68_ERROR_TYPE,
                       "fillchar must be exactly one character");
         return PY68_STATUS_RUNTIME_ERROR;
     }
-    *fill = string->data[0];
+    *fill = string->data;
+    *fill_length = string->length;
     return PY68_STATUS_OK;
 }
 
 static Py68Status py68_sm_pad(Py68Runtime *runtime, Py68String *self,
-                              Py68I32 width, char fill, int mode,
+                              Py68I32 width, const char *fill,
+                              Py68U32 fill_length, int mode,
                               Py68Value *result)
 {
     Py68U32 target;
     Py68U32 pad;
+    Py68U32 character_length;
     Py68U32 left;
     Py68U32 right;
     char *buffer;
     Py68U32 index;
     Py68String *out;
     Py68Status status;
-    if (width <= (Py68I32)self->length) {
+    if (py68_string_codepoint_length(self, &character_length) != PY68_STATUS_OK) {
+        py68_sm_error(runtime, PY68_ERROR_VALUE, "string contains invalid UTF-8");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    if (width <= (Py68I32)character_length) {
         status = py68_string_new_copy(runtime, self->data, self->length, &out);
         if (status != PY68_STATUS_OK) return status;
         *result = py68_value_from_object(&out->base);
         return PY68_STATUS_OK;
     }
-    target = (Py68U32)width;
-    pad = target - self->length;
+    pad = (Py68U32)width - character_length;
+    if (pad > ((Py68U32)~(Py68U32)0 - 1 - self->length) / fill_length) {
+        py68_sm_error(runtime, PY68_ERROR_OVERFLOW, "padded string too large");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    target = self->length + pad * fill_length;
     if (mode == 0) {
-        left = pad / 2;
+        left = pad / 2 + (pad & (Py68U32)width & 1);
         right = pad - left;
     } else if (mode == 1) {
         left = 0;
@@ -1197,11 +1262,13 @@ static Py68Status py68_sm_pad(Py68Runtime *runtime, Py68String *self,
     }
     buffer = (char *)py68_alloc(&runtime->allocator, PY68_MEM_TEMP, target + 1);
     if (buffer == NULL) return PY68_STATUS_MEMORY_ERROR;
-    for (index = 0; index < left; ++index) buffer[index] = fill;
+    for (index = 0; index < left; ++index)
+        memcpy(buffer + index * fill_length, fill, fill_length);
     if (self->length != 0)
-        memcpy(buffer + left, self->data, self->length);
+        memcpy(buffer + left * fill_length, self->data, self->length);
     for (index = 0; index < right; ++index)
-        buffer[left + self->length + index] = fill;
+        memcpy(buffer + left * fill_length + self->length + index * fill_length,
+               fill, fill_length);
     buffer[target] = '\0';
     status = py68_string_new_copy(runtime, buffer, target, &out);
     py68_free(&runtime->allocator, PY68_MEM_TEMP, buffer, target + 1);
@@ -1216,7 +1283,8 @@ static Py68Status py68_sm_align(Py68Runtime *runtime, Py68U16 argument_count,
 {
     Py68String *self;
     Py68I32 width;
-    char fill = ' ';
+    const char *fill = " ";
+    Py68U32 fill_length = 1;
     if (py68_sm_require_self(runtime, argument_count, arguments, 2, 3, &self) !=
         PY68_STATUS_OK)
         return PY68_STATUS_RUNTIME_ERROR;
@@ -1227,10 +1295,11 @@ static Py68Status py68_sm_align(Py68Runtime *runtime, Py68U16 argument_count,
     }
     width = arguments[1].as.integer;
     if (argument_count == 3) {
-        if (py68_sm_get_fillchar(runtime, arguments[2], &fill) != PY68_STATUS_OK)
+        if (py68_sm_get_fillchar(runtime, arguments[2], &fill, &fill_length) !=
+            PY68_STATUS_OK)
             return PY68_STATUS_RUNTIME_ERROR;
     }
-    return py68_sm_pad(runtime, self, width, fill, mode, result);
+    return py68_sm_pad(runtime, self, width, fill, fill_length, mode, result);
 }
 
 Py68Status py68_attr_string_center(Py68Runtime *runtime, Py68U16 argument_count,
@@ -1260,6 +1329,7 @@ Py68Status py68_attr_string_zfill(Py68Runtime *runtime, Py68U16 argument_count,
     char *buffer;
     Py68U32 target;
     Py68U32 pad;
+    Py68U32 character_length;
     Py68U32 index;
     Py68String *out;
     Py68Status status;
@@ -1272,7 +1342,11 @@ Py68Status py68_attr_string_zfill(Py68Runtime *runtime, Py68U16 argument_count,
         return PY68_STATUS_RUNTIME_ERROR;
     }
     width = arguments[1].as.integer;
-    if (width <= (Py68I32)self->length) {
+    if (py68_string_codepoint_length(self, &character_length) != PY68_STATUS_OK) {
+        py68_sm_error(runtime, PY68_ERROR_VALUE, "string contains invalid UTF-8");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    if (width <= (Py68I32)character_length) {
         status = py68_string_new_copy(runtime, self->data, self->length, &out);
         if (status != PY68_STATUS_OK) return status;
         *result = py68_value_from_object(&out->base);
@@ -1281,8 +1355,12 @@ Py68Status py68_attr_string_zfill(Py68Runtime *runtime, Py68U16 argument_count,
     if (self->length > 0 &&
         (self->data[0] == '+' || self->data[0] == '-'))
         sign = 1;
-    target = (Py68U32)width;
-    pad = target - self->length;
+    pad = (Py68U32)width - character_length;
+    if (pad > (Py68U32)~(Py68U32)0 - 1 - self->length) {
+        py68_sm_error(runtime, PY68_ERROR_OVERFLOW, "padded string too large");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    target = self->length + pad;
     buffer = (char *)py68_alloc(&runtime->allocator, PY68_MEM_TEMP, target + 1);
     if (buffer == NULL) return PY68_STATUS_MEMORY_ERROR;
     if (sign) buffer[0] = self->data[0];
@@ -1304,10 +1382,11 @@ Py68Status py68_attr_string_expandtabs(Py68Runtime *runtime,
     Py68String *self;
     Py68I32 tabsize = 8;
     Py68U32 index;
-    Py68U32 col = 0;
-    Py68U32 length = 0;
+    Py68U32 col;
+    Py68U32 length;
     Py68U32 capacity;
-    char *buffer;
+    char *buffer = NULL;
+    int pass;
     Py68String *out;
     Py68Status status;
     if (py68_sm_require_self(runtime, argument_count, arguments, 1, 2, &self) !=
@@ -1322,27 +1401,50 @@ Py68Status py68_attr_string_expandtabs(Py68Runtime *runtime,
         tabsize = arguments[1].as.integer;
     }
     if (tabsize < 0) tabsize = 0;
-    capacity = self->length * ((tabsize > 1) ? (Py68U32)tabsize : 1) + 1;
-    if (capacity < self->length + 1) capacity = self->length + 1;
-    buffer = (char *)py68_alloc(&runtime->allocator, PY68_MEM_TEMP, capacity);
-    if (buffer == NULL) return PY68_STATUS_MEMORY_ERROR;
-    for (index = 0; index < self->length; ++index) {
-        char c = self->data[index];
-        if (c == '\t') {
-            Py68U32 spaces;
-            if (tabsize == 0) continue;
-            spaces = (Py68U32)tabsize - (col % (Py68U32)tabsize);
-            while (spaces != 0) {
-                buffer[length++] = ' ';
-                ++col;
-                --spaces;
+    if (!py68_sm_valid_text(runtime, self)) return PY68_STATUS_RUNTIME_ERROR;
+    capacity = 0;
+    for (pass = 0; pass < 2; ++pass) {
+        col = 0;
+        length = 0;
+        for (index = 0; index < self->length; ++index) {
+            unsigned char c = (unsigned char)self->data[index];
+            if (c == '\t') {
+                Py68U32 spaces;
+                if (tabsize == 0) continue;
+                spaces = (Py68U32)tabsize - (col % (Py68U32)tabsize);
+                if (spaces > (Py68U32)~(Py68U32)0 - 1 - length) {
+                    if (buffer != NULL)
+                        py68_free(&runtime->allocator, PY68_MEM_TEMP, buffer,
+                                  capacity);
+                    py68_sm_error(runtime, PY68_ERROR_OVERFLOW,
+                                  "expanded string too large");
+                    return PY68_STATUS_RUNTIME_ERROR;
+                }
+                if (buffer != NULL) memset(buffer + length, ' ', spaces);
+                length += spaces;
+                col += spaces;
+            } else {
+                if (length == (Py68U32)~(Py68U32)0 - 1) {
+                    if (buffer != NULL)
+                        py68_free(&runtime->allocator, PY68_MEM_TEMP, buffer,
+                                  capacity);
+                    py68_sm_error(runtime, PY68_ERROR_OVERFLOW,
+                                  "expanded string too large");
+                    return PY68_STATUS_RUNTIME_ERROR;
+                }
+                if (buffer != NULL) buffer[length] = (char)c;
+                ++length;
+                if (c == '\n' || c == '\r')
+                    col = 0;
+                else if ((c & 0xc0) != 0x80)
+                    ++col;
             }
-        } else {
-            buffer[length++] = c;
-            if (c == '\n' || c == '\r')
-                col = 0;
-            else
-                ++col;
+        }
+        if (pass == 0) {
+            capacity = length + 1;
+            buffer = (char *)py68_alloc(&runtime->allocator, PY68_MEM_TEMP,
+                                        capacity);
+            if (buffer == NULL) return PY68_STATUS_MEMORY_ERROR;
         }
     }
     status = py68_string_new_copy(runtime, buffer, length, &out);

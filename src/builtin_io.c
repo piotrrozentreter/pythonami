@@ -60,6 +60,7 @@ static Py68Status py68_builtin_string_length(Py68Runtime *runtime,
                                              Py68Value *result)
 {
     Py68String *string;
+    Py68U32 length;
     Py68Location location;
     location.offset = 0;
     location.line = 0;
@@ -73,7 +74,12 @@ static Py68Status py68_builtin_string_length(Py68Runtime *runtime,
         return PY68_STATUS_RUNTIME_ERROR;
     }
     string = (Py68String *)value.as.object;
-    *result = py68_value_int((Py68I32)string->length);
+    if (py68_string_codepoint_length(string, &length) != PY68_STATUS_OK) {
+        py68_error_set(&runtime->error, PY68_ERROR_VALUE, location, NULL,
+                       "string contains invalid UTF-8");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    *result = py68_value_int((Py68I32)length);
     return PY68_STATUS_OK;
 }
 
@@ -877,6 +883,32 @@ static Py68Status py68_copy_sequence(Py68Runtime *runtime, Py68Value value,
                 return status;
             }
         }
+    } else if (value.as.object->type == PY68_OBJECT_STRING) {
+        Py68String *source = (Py68String *)value.as.object;
+        Py68U32 length;
+        Py68U32 byte_offset = 0;
+        status = py68_string_codepoint_length(source, &length);
+        if (status != PY68_STATUS_OK) {
+            py68_object_release(runtime, &list->base);
+            return status;
+        }
+        for (index = 0; index < length; ++index) {
+            Py68String *character;
+            Py68Value character_value;
+            status = py68_string_next_char(runtime, source, &byte_offset,
+                                           &character);
+            if (status != PY68_STATUS_OK) {
+                py68_object_release(runtime, &list->base);
+                return status;
+            }
+            character_value = py68_value_from_object(&character->base);
+            status = py68_list_append_move(runtime, list, &character_value);
+            if (status != PY68_STATUS_OK) {
+                py68_value_release(runtime, character_value);
+                py68_object_release(runtime, &list->base);
+                return status;
+            }
+        }
     } else {
         py68_object_release(runtime, &list->base);
         return PY68_STATUS_SOURCE_ERROR;
@@ -913,13 +945,20 @@ static Py68Status py68_sorted_materialize(Py68Runtime *runtime, Py68Value value,
         return py68_set_values(runtime, (Py68Set *)value.as.object, list_out);
     if (value.as.object->type == PY68_OBJECT_STRING) {
         Py68String *string = (Py68String *)value.as.object;
+        Py68U32 length;
+        Py68U32 byte_offset = 0;
         status = py68_list_new(runtime, &list);
         if (status != PY68_STATUS_OK) return status;
-        for (index = 0; index < string->length; ++index) {
+        status = py68_string_codepoint_length(string, &length);
+        if (status != PY68_STATUS_OK) {
+            py68_object_release(runtime, &list->base);
+            return status;
+        }
+        for (index = 0; index < length; ++index) {
             Py68String *character;
             Py68Value character_value;
-            status = py68_string_get_char(runtime, string, (Py68I32)index,
-                                          &character);
+            status = py68_string_next_char(runtime, string, &byte_offset,
+                                           &character);
             if (status != PY68_STATUS_OK) {
                 py68_object_release(runtime, &list->base);
                 return status;

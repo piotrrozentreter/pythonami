@@ -1,5 +1,24 @@
 # Decisions
 
+## D-0051: UTF-8 storage and code-point string primitives
+
+- Context: Python 3 strings are Unicode, while the initial Python68K contract
+  treated string payload bytes as characters (D-0024).
+- Decision: Store strings as UTF-8 bytes and retain `length` as the byte count
+  for allocation and byte-oriented platform boundaries. Cache the code-point
+  count and UTF-8 validity. Core `len`, indexing, slicing, iteration,
+  unpacking, `ord`, and `chr` operate on Unicode scalar values. `\xHH`,
+  `\uHHHH`, and `\UHHHHHHHH` literals encode the represented scalar as UTF-8.
+  Malformed UTF-8 is rejected by code-point operations. Unicode casing,
+  classification, identifiers, surrogate values, and `bytes` remain
+  unsupported until their own semantics are implemented.
+- Alternatives considered: locale-sensitive C wide-character APIs; store
+  fixed-width code points, increasing string memory use on Amiga.
+- Consequences: Byte lengths remain distinct from Python-visible lengths.
+  Most string methods still have byte/ASCII behavior and must be migrated.
+  Unicode mapping/classification data must be portable and independent of
+  host locale.
+
 ## D-0050: Exception types with kind-tag bridge
 
 - Context: Level 0.4 matched `except` by comparing `Py68ErrorKind` to native
@@ -688,7 +707,7 @@
 - Alternatives considered: Keep them as keywords that introduce literal syntax only.
 - Consequences: `set = 1` is a legal (if unwise) assignment that shadows the builtin.
 
-## D-0024: 8-bit ASCII string methods vs CPython Unicode
+## D-0024: 8-bit ASCII string methods vs CPython Unicode (superseded by D-0051)
 
 - Context: The string builtins reference mirrors CPython Unicode `str` APIs. Python68K strings are 8-bit byte strings (Language Level contract), not Unicode.
 - Decision: Implement Phase-2/Phase-3 `str` methods and related text builtins with ASCII / 8-bit semantics only. Case mapping and classifiers operate on `A-Z`/`a-z` and ASCII digit/whitespace/printable ranges; other bytes are left unchanged (case) or rejected by classifiers as appropriate. `casefold` is an ASCII alias of `lower`. `isdecimal`/`isdigit`/`isnumeric` all mean ASCII `'0'-'9'`. `isidentifier` follows the tokenizer’s ASCII name rules. `chr` accepts `0..255` only (not `0..0x10FFFF`). Literal escapes `\\ \' \" \n \r \t \xHH` are decoded when materializing string constants.

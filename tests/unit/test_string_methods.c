@@ -27,10 +27,16 @@ int main(void)
     Py68String *spec;
     Py68String *one;
     Py68String *hello;
+    Py68String *unicode_text;
+    Py68String *unicode_character;
+    Py68String *unicode_slice;
+    Py68String *escaped_unicode;
     Py68Value method;
     Py68Value args[2];
     Py68Value result;
     Py68BoundMethod *bound;
+    Py68U32 codepoint_length;
+    Py68U32 codepoint;
     int passed = 1;
 
     passed &= py68_runtime_initialize(&runtime) == PY68_STATUS_OK;
@@ -75,6 +81,54 @@ int main(void)
     passed &= py68_builtin_chr(&runtime, 1, args, &result) == PY68_STATUS_OK;
     passed &= expect_string(result, "A");
     py68_value_release(&runtime, result);
+
+    passed &= py68_string_new_copy(
+                  &runtime, "\xc3\xa9\xf0\x9f\x99\x82x", 7,
+                  &unicode_text) == PY68_STATUS_OK;
+    passed &= py68_string_codepoint_length(unicode_text, &codepoint_length) ==
+              PY68_STATUS_OK;
+    passed &= codepoint_length == 3;
+    passed &= py68_string_get_char(&runtime, unicode_text, 1,
+                                   &unicode_character) == PY68_STATUS_OK;
+    passed &= expect_string(
+        py68_value_from_object(&unicode_character->base), "\xf0\x9f\x99\x82");
+    py68_object_release(&runtime, &unicode_character->base);
+    passed &= py68_string_get_char(&runtime, unicode_text, -1,
+                                   &unicode_character) == PY68_STATUS_OK;
+    passed &= expect_string(py68_value_from_object(&unicode_character->base),
+                            "x");
+    py68_object_release(&runtime, &unicode_character->base);
+    passed &= py68_string_slice(&runtime, unicode_text, 1, 2, 0, 0,
+                                &unicode_slice) == PY68_STATUS_OK;
+    passed &= expect_string(py68_value_from_object(&unicode_slice->base),
+                            "\xf0\x9f\x99\x82");
+    py68_object_release(&runtime, &unicode_slice->base);
+    passed &= py68_string_codepoint_at(unicode_text, 1, &codepoint) ==
+              PY68_STATUS_OK;
+    passed &= codepoint == 0x1f642;
+    passed &= py68_string_get_char(&runtime, unicode_text, 1,
+                                   &unicode_character) == PY68_STATUS_OK;
+    args[0] = py68_value_from_object(&unicode_character->base);
+    passed &= py68_builtin_ord(&runtime, 1, args, &result) == PY68_STATUS_OK;
+    passed &= result.type == PY68_VALUE_INT && result.as.integer == 0x1f642;
+    py68_object_release(&runtime, &unicode_character->base);
+    args[0] = py68_value_int(0x1f642);
+    passed &= py68_builtin_chr(&runtime, 1, args, &result) == PY68_STATUS_OK;
+    passed &= expect_string(result, "\xf0\x9f\x99\x82");
+    py68_value_release(&runtime, result);
+    passed &= py68_string_new_from_escaped(
+                  &runtime, "\\u00e9\\U0001F642", 16,
+                  &escaped_unicode) == PY68_STATUS_OK;
+    passed &= expect_string(py68_value_from_object(&escaped_unicode->base),
+                            "\xc3\xa9\xf0\x9f\x99\x82");
+    py68_object_release(&runtime, &escaped_unicode->base);
+    py68_object_release(&runtime, &unicode_text->base);
+
+    passed &= py68_string_new_copy(
+                  &runtime, "\xf0\x28", 2, &unicode_text) == PY68_STATUS_OK;
+    passed &= py68_string_codepoint_length(unicode_text, &codepoint_length) ==
+              PY68_STATUS_SOURCE_ERROR;
+    py68_object_release(&runtime, &unicode_text->base);
 
     passed &=
         py68_string_new_copy(&runtime, "A\nB", 3, &hello) == PY68_STATUS_OK;

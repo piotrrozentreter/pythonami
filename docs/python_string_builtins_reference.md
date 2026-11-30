@@ -544,7 +544,13 @@ len('e\u0301')                  # 2, e plus combining accent
 [x] upper         [x] zfill
 ```
 
-Notes: `encode` deferred (no `bytes`). `format` / `format_map` deferred as methods; minimal builtin `format(value, spec)` covers int padding. `maketrans` is a builtin (no `str` type object). `casefold` is ASCII `lower`. Classifiers are ASCII/8-bit only (see D-0024).
+Notes: core Unicode scalar operations (`len`, indexing, slicing, iteration,
+`ord`, and `chr`) are implemented by D-0051. Search bounds/results, replacement
+boundaries, and padding widths use code points. Other string methods remain
+incomplete: casefold/classifiers are ASCII-only.
+`encode` is deferred until `bytes` exists. `format` / `format_map` are deferred
+as methods; minimal builtin `format(value, spec)` covers int padding.
+`maketrans` is a builtin (no `str` type object).
 
 ### Import-free built-ins relevant to text
 

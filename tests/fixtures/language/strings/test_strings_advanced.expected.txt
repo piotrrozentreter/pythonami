@@ -21,3 +21,16 @@ True
 0
 True
 False
+=== Unicode core ===
+3
+é
+🙂
+x
+🙂
+128578
+🙂
+é
+🙂
+x
+é🙂x
+["é", "🙂", "x"]

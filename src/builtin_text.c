@@ -47,6 +47,8 @@ Py68Status py68_builtin_ord(Py68Runtime *runtime, Py68U16 argument_count,
                             Py68Value *arguments, Py68Value *result)
 {
     Py68String *string;
+    Py68U32 length;
+    Py68U32 codepoint;
     if (argument_count != 1 || arguments[0].type != PY68_VALUE_OBJECT ||
         arguments[0].as.object == NULL ||
         arguments[0].as.object->type != PY68_OBJECT_STRING) {
@@ -54,12 +56,19 @@ Py68Status py68_builtin_ord(Py68Runtime *runtime, Py68U16 argument_count,
         return PY68_STATUS_RUNTIME_ERROR;
     }
     string = (Py68String *)arguments[0].as.object;
-    if (string->length != 1) {
+    if (py68_string_codepoint_length(string, &length) != PY68_STATUS_OK) {
+        py68_text_error(runtime, PY68_ERROR_VALUE,
+                        "string contains invalid UTF-8");
+        return PY68_STATUS_RUNTIME_ERROR;
+    }
+    if (length != 1) {
         py68_text_error(runtime, PY68_ERROR_TYPE,
                         "ord() expects a string of length 1");
         return PY68_STATUS_RUNTIME_ERROR;
     }
-    *result = py68_value_int((Py68I32)(unsigned char)string->data[0]);
+    if (py68_string_codepoint_at(string, 0, &codepoint) != PY68_STATUS_OK)
+        return PY68_STATUS_RUNTIME_ERROR;
+    *result = py68_value_int((Py68I32)codepoint);
     return PY68_STATUS_OK;
 }
 
@@ -67,7 +76,6 @@ Py68Status py68_builtin_chr(Py68Runtime *runtime, Py68U16 argument_count,
                             Py68Value *arguments, Py68Value *result)
 {
     Py68I32 code;
-    char byte;
     Py68String *string;
     Py68Status status;
     if (argument_count != 1 ||
@@ -77,13 +85,13 @@ Py68Status py68_builtin_chr(Py68Runtime *runtime, Py68U16 argument_count,
         return PY68_STATUS_RUNTIME_ERROR;
     }
     code = arguments[0].as.integer;
-    if (code < 0 || code > 255) {
+    if (code < 0 || code > 0x10ffff ||
+        (code >= 0xd800 && code <= 0xdfff)) {
         py68_text_error(runtime, PY68_ERROR_VALUE,
-                        "chr() arg not in range(256)");
+                        "chr() arg not in range(0x110000)");
         return PY68_STATUS_RUNTIME_ERROR;
     }
-    byte = (char)code;
-    status = py68_string_new_copy(runtime, &byte, 1, &string);
+    status = py68_string_new_from_codepoint(runtime, (Py68U32)code, &string);
     if (status != PY68_STATUS_OK) return status;
     *result = py68_value_from_object(&string->base);
     return PY68_STATUS_OK;

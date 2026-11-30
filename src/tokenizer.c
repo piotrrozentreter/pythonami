@@ -213,7 +213,8 @@ static int py68_is_valid_escape(Py68U8 character)
     return character == (Py68U8)'\\' || character == (Py68U8)'\'' ||
            character == (Py68U8)'"' || character == (Py68U8)'n' ||
            character == (Py68U8)'r' || character == (Py68U8)'t' ||
-           character == (Py68U8)'x';
+           character == (Py68U8)'x' || character == (Py68U8)'u' ||
+           character == (Py68U8)'U';
 }
 
 /* On entry, *position is at the opening quote. On success, *position is past
@@ -242,6 +243,18 @@ static int py68_scan_quoted_string(const Py68U8 *data, Py68U32 length,
                     return 0;
                 }
                 py68_advance(position, column);
+            } else if (data[*position] == (Py68U8)'u' ||
+                       data[*position] == (Py68U8)'U') {
+                Py68U32 digits = data[*position] == (Py68U8)'u' ? 4 : 8;
+                Py68U32 index;
+                py68_advance(position, column);
+                for (index = 0; index < digits; ++index) {
+                    if (*position >= length ||
+                        !py68_is_hex_digit(data[*position]))
+                        return 0;
+                    py68_advance(position, column);
+                }
+                continue;
             }
         }
         py68_advance(position, column);
