@@ -1,22 +1,23 @@
 HOST_CC ?= gcc
 CC := $(HOST_CC)
-CPPFLAGS ?= -Iinclude
+CPPFLAGS ?= -Iinclude -DPY68K_UNICODE=1
 CFLAGS ?= -std=c89 -pedantic -Wall -Wextra -Werror -O0 -g
 LDFLAGS ?=
 
 HOST_BUILD := build/host
 HOST_PROGRAM := $(HOST_BUILD)/pythonami
-HOST_SOURCES := src/main.c src/error.c src/memory.c src/platform_host.c src/time.c src/file_host.c src/file_object.c src/runtime.c src/ext_services.c src/source.c src/token.c src/tokenizer.c src/ast_arena.c src/parser_expression.c src/parser_statement.c src/symbol.c src/code.c src/opcode.c src/compiler.c src/verify.c src/vm.c src/value.c src/object.c src/string.c src/string_methods.c src/unicode.c src/list.c src/range.c src/function.c src/generator.c src/native.c src/frame.c src/global.c src/builtin.c src/builtin_process.c src/builtin_io.c src/builtin_file.c src/builtin_text.c src/tuple.c src/dict.c src/set.c src/attr.c src/exception.c src/type.c src/import.c src/module.c src/float.c
-TEST_COMMON := src/error.c src/memory.c src/platform_host.c src/time.c src/file_host.c src/file_object.c src/runtime.c src/ext_services.c src/source.c src/token.c src/value.c src/object.c src/string.c src/string_methods.c src/unicode.c src/list.c src/range.c src/frame.c src/generator.c src/global.c src/builtin.c src/builtin_process.c src/builtin_io.c src/builtin_file.c src/builtin_text.c src/native.c src/tuple.c src/dict.c src/set.c src/attr.c src/exception.c src/type.c src/module.c src/code.c src/opcode.c src/float.c
+HOST_UNICODE_DATA := src/unicode_data.c
+HOST_SOURCES := src/main.c src/error.c src/memory.c src/platform_host.c src/time.c src/file_host.c src/file_object.c src/runtime.c src/ext_services.c src/source.c src/token.c src/tokenizer.c src/ast_arena.c src/parser_expression.c src/parser_statement.c src/symbol.c src/code.c src/opcode.c src/compiler.c src/verify.c src/vm.c src/value.c src/object.c src/string.c src/string_methods.c src/unicode.c $(HOST_UNICODE_DATA) src/list.c src/range.c src/function.c src/generator.c src/native.c src/frame.c src/global.c src/builtin.c src/builtin_process.c src/builtin_io.c src/builtin_file.c src/builtin_text.c src/tuple.c src/dict.c src/set.c src/attr.c src/exception.c src/type.c src/import.c src/module.c src/float.c
+TEST_COMMON := src/error.c src/memory.c src/platform_host.c src/time.c src/file_host.c src/file_object.c src/runtime.c src/ext_services.c src/source.c src/token.c src/value.c src/object.c src/string.c src/string_methods.c src/unicode.c $(HOST_UNICODE_DATA) src/list.c src/range.c src/frame.c src/generator.c src/global.c src/builtin.c src/builtin_process.c src/builtin_io.c src/builtin_file.c src/builtin_text.c src/native.c src/tuple.c src/dict.c src/set.c src/attr.c src/exception.c src/type.c src/module.c src/code.c src/opcode.c src/float.c
 TEST_MEMORY_SOURCES := tests/unit/test_memory.c $(TEST_COMMON)
 TEST_TOKENIZER_SOURCES := tests/unit/test_tokenizer.c $(TEST_COMMON) src/tokenizer.c
 TEST_PARSER_SOURCES := tests/unit/test_parser.c $(TEST_COMMON) src/tokenizer.c src/ast_arena.c src/parser_expression.c src/parser_statement.c
 TEST_STATEMENT_SOURCES := tests/unit/test_statements.c $(TEST_COMMON) src/tokenizer.c src/ast_arena.c src/parser_expression.c src/parser_statement.c
 TEST_SYMBOL_SOURCES := tests/unit/test_symbols.c $(TEST_COMMON) src/tokenizer.c src/ast_arena.c src/parser_expression.c src/parser_statement.c src/symbol.c
-TEST_CODE_SOURCES := tests/unit/test_code.c src/memory.c src/code.c src/opcode.c src/unicode.c
-TEST_UNICODE_SOURCES := tests/unit/test_unicode.c src/memory.c src/unicode.c
+TEST_CODE_SOURCES := tests/unit/test_code.c src/memory.c src/code.c src/opcode.c src/unicode.c $(HOST_UNICODE_DATA)
+TEST_UNICODE_SOURCES := tests/unit/test_unicode.c src/memory.c src/unicode.c $(HOST_UNICODE_DATA)
 TEST_COMPILER_SOURCES := tests/unit/test_compiler.c $(TEST_COMMON) src/tokenizer.c src/ast_arena.c src/parser_expression.c src/parser_statement.c src/symbol.c src/compiler.c src/verify.c src/vm.c src/function.c src/import.c
-TEST_VERIFY_SOURCES := tests/unit/test_verify.c src/error.c src/memory.c src/code.c src/opcode.c src/verify.c src/unicode.c
+TEST_VERIFY_SOURCES := tests/unit/test_verify.c src/error.c src/memory.c src/code.c src/opcode.c src/verify.c src/unicode.c $(HOST_UNICODE_DATA)
 TEST_VM_SOURCES := tests/unit/test_vm.c $(TEST_COMMON) src/verify.c src/vm.c src/function.c src/tokenizer.c src/ast_arena.c src/parser_expression.c src/parser_statement.c src/symbol.c src/compiler.c src/import.c
 TEST_OBJECT_SOURCES := tests/unit/test_objects.c $(TEST_COMMON)
 TEST_LIST_SOURCES := tests/unit/test_lists.c $(TEST_COMMON)

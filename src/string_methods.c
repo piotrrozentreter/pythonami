@@ -8,7 +8,24 @@
 #include "py68k_string.h"
 #include "py68k_unicode.h"
 #include "py68k_tuple.h"
+
+#if defined(PY68K_UNICODE)
 #include "unicode_data.h"
+#else
+#define PY68_UNICODE_UPPER      0x0001
+#define PY68_UNICODE_LOWER      0x0002
+#define PY68_UNICODE_TITLE      0x0004
+#define PY68_UNICODE_ALPHA      0x0008
+#define PY68_UNICODE_DECIMAL    0x0010
+#define PY68_UNICODE_DIGIT      0x0020
+#define PY68_UNICODE_NUMERIC    0x0040
+#define PY68_UNICODE_SPACE      0x0080
+#define PY68_UNICODE_PRINTABLE  0x0100
+#define PY68_UNICODE_CASED      0x0200
+#define PY68_UNICODE_ID_START   0x0400
+#define PY68_UNICODE_ID_CONTINUE 0x0800
+#define PY68_UNICODE_CASE_IGNORABLE 0x1000
+#endif
 
 #include <stddef.h>
 #include <string.h>
@@ -26,6 +43,7 @@ static void py68_sm_error(Py68Runtime *runtime, Py68ErrorKind kind,
 
 static Py68U16 py68_sm_unicode_properties(Py68U32 codepoint)
 {
+#if defined(PY68K_UNICODE)
     Py68U32 low = 0;
     Py68U32 high = (Py68U32)PY68_UNICODE_RANGE_COUNT;
     while (low < high) {
@@ -39,8 +57,36 @@ static Py68U16 py68_sm_unicode_properties(Py68U32 codepoint)
             return range->properties;
     }
     return 0;
+#else
+    Py68U16 properties = 0;
+    if (codepoint > 0x7f) return 0;
+    if (codepoint >= (Py68U32)'A' && codepoint <= (Py68U32)'Z') {
+        properties |= PY68_UNICODE_UPPER | PY68_UNICODE_CASED |
+                      PY68_UNICODE_ALPHA | PY68_UNICODE_ID_START |
+                      PY68_UNICODE_ID_CONTINUE | PY68_UNICODE_PRINTABLE;
+    } else if (codepoint >= (Py68U32)'a' && codepoint <= (Py68U32)'z') {
+        properties |= PY68_UNICODE_LOWER | PY68_UNICODE_CASED |
+                      PY68_UNICODE_ALPHA | PY68_UNICODE_ID_START |
+                      PY68_UNICODE_ID_CONTINUE | PY68_UNICODE_PRINTABLE;
+    } else if (codepoint >= (Py68U32)'0' && codepoint <= (Py68U32)'9') {
+        properties |= PY68_UNICODE_DECIMAL | PY68_UNICODE_DIGIT |
+                      PY68_UNICODE_NUMERIC | PY68_UNICODE_ID_CONTINUE |
+                      PY68_UNICODE_PRINTABLE;
+    } else if (codepoint == (Py68U32)'_') {
+        properties |= PY68_UNICODE_ID_START | PY68_UNICODE_ID_CONTINUE |
+                      PY68_UNICODE_PRINTABLE;
+    } else if (py68_unicode_is_whitespace(codepoint)) {
+        properties |= PY68_UNICODE_SPACE;
+        if (codepoint == (Py68U32)' ' || codepoint == (Py68U32)'\t')
+            properties |= PY68_UNICODE_PRINTABLE;
+    } else if (codepoint >= 0x20 && codepoint <= 0x7e) {
+        properties |= PY68_UNICODE_PRINTABLE;
+    }
+    return properties;
+#endif
 }
 
+#if defined(PY68K_UNICODE)
 static const Py68UnicodeMapping *py68_sm_unicode_mapping(Py68U32 codepoint,
                                                           int mode)
 {
@@ -98,6 +144,7 @@ static int py68_sm_is_final_sigma(Py68String *string, Py68U32 next_offset,
     }
     return 1;
 }
+#endif
 
 static Py68U32 py68_sm_utf8_width(Py68U32 codepoint)
 {
@@ -133,17 +180,18 @@ static Py68Status py68_sm_case_pass(Py68String *self, int mode, char *buffer,
     int previous_cased = 0;
     int title_previous_cased = 0;
     while (byte_offset < self->length) {
-        Py68U32 next_offset;
         Py68U16 properties;
-        int preceded_by_cased = previous_cased;
         int mapping_mode = mode;
-        const Py68UnicodeMapping *mapping;
-        const Py68U32 *values;
-        Py68U32 item;
+#if defined(PY68K_UNICODE)
+        Py68U32 next_offset;
+        int preceded_by_cased = previous_cased;
+#endif
         if (py68_string_next_codepoint(self, &byte_offset, &codepoint) !=
             PY68_STATUS_OK)
             return PY68_STATUS_SOURCE_ERROR;
+#if defined(PY68K_UNICODE)
         next_offset = byte_offset;
+#endif
         properties = py68_sm_unicode_properties(codepoint);
         if (mode == 2) {
             mapping_mode = codepoint_index == 0 ? 2 : 1;
@@ -167,6 +215,7 @@ static Py68Status py68_sm_case_pass(Py68String *self, int mode, char *buffer,
                                          &output_length) != PY68_STATUS_OK)
                 return buffer == NULL ? PY68_STATUS_MEMORY_ERROR
                                       : PY68_STATUS_INTERNAL_ERROR;
+#if defined(PY68K_UNICODE)
         } else if (mapping_mode == 1 && codepoint == 0x03a3 &&
                    py68_sm_is_final_sigma(self, next_offset,
                                           preceded_by_cased)) {
@@ -175,14 +224,17 @@ static Py68Status py68_sm_case_pass(Py68String *self, int mode, char *buffer,
                 return buffer == NULL ? PY68_STATUS_MEMORY_ERROR
                                       : PY68_STATUS_INTERNAL_ERROR;
         } else {
-            mapping = py68_sm_unicode_mapping(codepoint, mapping_mode);
+            const Py68UnicodeMapping *mapping =
+                py68_sm_unicode_mapping(codepoint, mapping_mode);
             if (mapping == NULL) {
                 if (py68_sm_append_codepoint(codepoint, buffer, *length,
                                              &output_length) != PY68_STATUS_OK)
                     return buffer == NULL ? PY68_STATUS_MEMORY_ERROR
                                           : PY68_STATUS_INTERNAL_ERROR;
             } else {
-                values = py68_sm_unicode_mapping_values(mapping_mode);
+                const Py68U32 *values =
+                    py68_sm_unicode_mapping_values(mapping_mode);
+                Py68U32 item;
                 for (item = 0; item < mapping->length; ++item) {
                     if (py68_sm_append_codepoint(
                             values[mapping->offset + item], buffer, *length,
@@ -192,6 +244,22 @@ static Py68Status py68_sm_case_pass(Py68String *self, int mode, char *buffer,
                 }
             }
         }
+#else
+        } else {
+            Py68U32 mapped = codepoint;
+            if (mapping_mode == 0 || mapping_mode == 2) {
+                if (mapped >= (Py68U32)'a' && mapped <= (Py68U32)'z')
+                    mapped = mapped - (Py68U32)'a' + (Py68U32)'A';
+            } else if (mapping_mode == 1 || mapping_mode == 4) {
+                if (mapped >= (Py68U32)'A' && mapped <= (Py68U32)'Z')
+                    mapped = mapped - (Py68U32)'A' + (Py68U32)'a';
+            }
+            if (py68_sm_append_codepoint(mapped, buffer, *length,
+                                         &output_length) != PY68_STATUS_OK)
+                return buffer == NULL ? PY68_STATUS_MEMORY_ERROR
+                                      : PY68_STATUS_INTERNAL_ERROR;
+        }
+#endif
         if ((properties & PY68_UNICODE_CASED) != 0) {
             previous_cased = 1;
         } else if ((properties & PY68_UNICODE_CASE_IGNORABLE) == 0) {
@@ -1183,10 +1251,13 @@ Py68Status py68_attr_string_splitlines(Py68Runtime *runtime,
                 return PY68_STATUS_RUNTIME_ERROR;
             }
             if (codepoint == 0x000a || codepoint == 0x000d ||
-                codepoint == 0x000b || codepoint == 0x000c ||
-                (codepoint >= 0x001c && codepoint <= 0x001e) ||
+                codepoint == 0x000b || codepoint == 0x000c
+#if defined(PY68K_UNICODE)
+                || (codepoint >= 0x001c && codepoint <= 0x001e) ||
                 codepoint == 0x0085 || codepoint == 0x2028 ||
-                codepoint == 0x2029) {
+                codepoint == 0x2029
+#endif
+                ) {
                 end = codepoint_start;
                 if (codepoint == 0x000d && index < self->length &&
                     (Py68U8)self->data[index] == (Py68U8)'\n')

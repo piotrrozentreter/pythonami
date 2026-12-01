@@ -35,10 +35,12 @@ Process coverage now includes repeated `os.system` launches with native exit-sta
   (`repr`/`format`/`maketrans`, `all`/`any`, `sum`, …), and restricted
   f-strings (`!s`/`!r`/`!a`, `:04d`, `{{`/`}}`).
 - `tests/language/unicode/test_identifiers.py` and
-  `test_nfkc_identifiers.py` — Unicode 16 XID identifiers through
-  tokenization, compilation, and execution; NFKC collisions at module,
-  parameter, local, and attribute boundaries; exact ASCII keyword
-  tokenization, including fullwidth keyword-shaped identifiers.
+  `test_nfkc_identifiers.py` — CPython Unicode 16 `str.isidentifier()`-profile
+  identifiers through tokenization, compilation, and execution; NFKC
+  collisions at module, parameter, local, and attribute boundaries; exact
+  ASCII keyword tokenization, including fullwidth keyword-shaped identifiers.
+  Host (full-Unicode) is the regression surface; Amiga slim omits these
+  tables (D-0054).
 - `tests/language/unicode/test_unicode_string_boundaries.py` — Unicode
   trimming, default split/rsplit (including `maxsplit=0`), and the complete
   Python splitlines boundary set, compared with CPython. Unit tests cover

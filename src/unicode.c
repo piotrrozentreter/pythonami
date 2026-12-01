@@ -1,10 +1,12 @@
 /* 2026 by Piotr Rozentreter (Rozsoft) */
 
 #include "py68k_unicode.h"
-#include "unicode_data.h"
 
 #include <stddef.h>
 #include <string.h>
+
+#if defined(PY68K_UNICODE)
+#include "unicode_data.h"
 
 static Py68U16 py68_unicode_properties(Py68U32 codepoint)
 {
@@ -390,3 +392,49 @@ cleanup:
               capacity * (Py68U32)sizeof(Py68U32));
     return status;
 }
+
+#else /* !PY68K_UNICODE */
+
+int py68_unicode_is_identifier_start(Py68U32 codepoint)
+{
+    return (codepoint >= (Py68U32)'A' && codepoint <= (Py68U32)'Z') ||
+           (codepoint >= (Py68U32)'a' && codepoint <= (Py68U32)'z') ||
+           codepoint == (Py68U32)'_';
+}
+
+int py68_unicode_is_identifier_continue(Py68U32 codepoint)
+{
+    return py68_unicode_is_identifier_start(codepoint) ||
+           (codepoint >= (Py68U32)'0' && codepoint <= (Py68U32)'9');
+}
+
+int py68_unicode_is_whitespace(Py68U32 codepoint)
+{
+    return codepoint == (Py68U32)' ' || codepoint == (Py68U32)'\t' ||
+           codepoint == (Py68U32)'\n' || codepoint == (Py68U32)'\r' ||
+           codepoint == (Py68U32)'\f' || codepoint == (Py68U32)'\v';
+}
+
+Py68Status py68_unicode_nfkc_normalize(Py68Allocator *allocator,
+                                       const Py68U8 *input,
+                                       Py68U32 input_length,
+                                       Py68U8 **output,
+                                       Py68U32 *output_length)
+{
+    Py68U8 *result;
+
+    if (allocator == NULL || output == NULL || output_length == NULL ||
+        (input == NULL && input_length != 0))
+        return PY68_STATUS_INTERNAL_ERROR;
+    *output = NULL;
+    *output_length = 0;
+    result = (Py68U8 *)py68_alloc(allocator, PY68_MEM_TEMP, input_length + 1);
+    if (result == NULL) return PY68_STATUS_MEMORY_ERROR;
+    if (input_length != 0) memcpy(result, input, input_length);
+    result[input_length] = 0;
+    *output = result;
+    *output_length = input_length;
+    return PY68_STATUS_OK;
+}
+
+#endif /* PY68K_UNICODE */

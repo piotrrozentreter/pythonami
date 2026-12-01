@@ -546,14 +546,16 @@ len('e\u0301')                  # 2, e plus combining accent
 
 Notes: core Unicode scalar operations (`len`, indexing, slicing, iteration,
 `ord`, and `chr`), full case mappings, and classifiers are implemented using
-Unicode 16.0.0 data. `str.isidentifier()` recognizes Unicode names, but the
-source tokenizer accepts Unicode 16 XID identifiers and name resolution uses
-complete NFKC identity (D-0053); keyword recognition is exact ASCII, and
-Unicode whitespace in source (including NBSP) is rejected. Trimming, default
-splitting, and splitlines use Unicode code points and reject malformed UTF-8.
-Search bounds/results, replacement boundaries, padding widths, and tab columns
-use code points. Unicode `translate`/`maketrans`, exact `repr`/`ascii` escaping,
-and full formatting remain incomplete.
+Unicode 16.0.0 data on full-Unicode builds. `str.isidentifier()` recognizes
+Unicode names, and the source tokenizer accepts the same CPython
+`str.isidentifier()` profile with complete NFKC name identity (D-0053);
+keyword recognition is exact ASCII, and Unicode whitespace in source
+(including NBSP) is rejected. Trimming, default splitting, and splitlines use
+Unicode code points and reject malformed UTF-8. The default Amiga slim build
+keeps UTF-8 scalars but uses ASCII for identifiers and table-backed methods
+(D-0054). Search bounds/results, replacement boundaries, padding widths, and
+tab columns use code points. Unicode `translate`/`maketrans`, exact
+`repr`/`ascii` escaping, and full formatting remain incomplete.
 `encode` is deferred until `bytes` exists. `format` / `format_map` are deferred
 as methods; minimal builtin `format(value, spec)` covers int padding.
 `maketrans` is a builtin (no `str` type object).

@@ -20,7 +20,7 @@ does not execute it; use it before `-c` or the script path.
 
 | Command | Example | Description |
 | --- | --- | --- |
-| Show version | `pythonami -V` | Prints the current version, `Python68K 0.8.1`. `--version` is the long form. |
+| Show version | `pythonami -V` | Prints the current version, `Python68K 0.9.0`. `--version` is the long form. |
 | Show help | `pythonami --help` | Prints the usage line. Running `pythonami` with no input does the same. |
 | Run a script | `pythonami examples/hello.py` | Loads, compiles, verifies, and executes one `.py` source file. |
 | Pass script arguments | `pythonami examples/test_features.py one two` | Makes the script path and following arguments available as `sys.argv`. |
@@ -113,7 +113,7 @@ repository build/test commands.
 This is a user-facing summary; the authoritative grammar and semantics are in
 [`language-reference.md`](language-reference.md) and `docs/grammar.ebnf`.
 
-- Values: `int`, `bool`, `None`, binary32 `float`, 8-bit `str`, `list`,
+- Values: `int`, `bool`, `None`, binary32 `float`, UTF-8 `str`, `list`,
   `tuple`, `dict`, `set`.
 - Operators: arithmetic `+ - * / // %`, comparisons `== != < <= > >=`,
   identity `is` / `is not`, membership `in` / `not in`, boolean `and` / `or` /
@@ -204,7 +204,7 @@ decisions.
 | Area | Standard Python | Python68K |
 | --- | --- | --- |
 | Numeric types | Arbitrary-precision `int`, `float` (double), `complex` | Checked 32-bit `int` (raises `OverflowError`), binary32 `float` (no NaN/Inf), no `complex` |
-| Strings | Unicode `str`, separate `bytes`/`bytearray` | UTF-8 `str`; core code-point operations; other `str` methods are not yet fully Unicode-aware; no `bytes`/`bytearray`/encoding |
+| Strings | Unicode `str`, separate `bytes`/`bytearray` | UTF-8 `str`; core code-point operations; full-Unicode builds add Unicode 16 case/classifiers/NFKC identifiers (D-0053); Amiga slim is ASCII for those table-backed paths (D-0054); no `bytes`/`bytearray`/encoding |
 | Classes | `class`, instances, single inheritance, `__init__`, bound methods | Language Level 0.8; no MI/`super()`/descriptors |
 | Functions | Closures, nested `def`, `*args`/`**kwargs`, default/keyword args | `def` without nesting or closures; methods are positional-only |
 | Iteration | Generators with `send`/`throw`/`close`/`yield from`, `enumerate`, `reversed` | `yield` generators and generator expressions (free variables snapshotted at creation), comprehensions, `iter`/`next`; no `send`/`throw`/`close`/`yield from` |
@@ -225,9 +225,10 @@ no scheduled release; treat scripts depending on them as unsupported until
 - Multiple inheritance, metaclasses, `super()`, descriptors/`property`, operator dunders.
 - Unicode `translate`/`maketrans`, exact Unicode `repr`/`ascii` escaping, full
   formatting, isolated surrogate code points, and `bytes`/`bytearray`/encoding.
-  Source identifiers already use Unicode XID rules and NFKC identity; selected
-  string trimming/splitting operations already use Unicode whitespace. Unicode
-  whitespace in source (including NBSP) remains rejected (D-0053).
+  Full-Unicode builds already use the CPython Unicode 16 `str.isidentifier()`
+  profile with NFKC identity and Unicode trimming/splitting; Amiga slim keeps
+  ASCII for those table-backed paths (D-0054). Unicode whitespace in source
+  (including NBSP) remains rejected (D-0053).
 - Generator `send`/`throw`/`close()`, `yield from`, and `yield` as an expression.
 - Closures and nested `def` outside class methods (generator expressions snapshot enclosing locals
   instead of capturing them).

@@ -8,18 +8,21 @@ Symbol analysis classifies names using local, module-global, builtin, and undefi
 
 - Scalars: signed 32-bit `int` (checked overflow), `bool`, `None`, IEEE-754 binary32 `float` (no NaN/Inf; no 68881; integer-only software in `src/float.c`).
 - `str`: UTF-8-backed Unicode scalar strings. `len`, indexing, slicing,
-  iteration, `ord`, and `chr` count and select code points. Case conversion
-  and classification use Unicode 16.0.0 data; `str.isidentifier()` recognizes
-  Unicode names. Source identifiers also accept Unicode 16.0.0 XID_Start /
-  XID_Continue characters in valid UTF-8. Names are compared after complete
-  Unicode 16 NFKC normalization; keyword recognition remains exact ASCII
-  matching before normalization, and original source byte spans are retained
-  (D-0053). String `strip`/`lstrip`/`rstrip`, default `split`/`rsplit`, and
+  iteration, `ord`, and `chr` count and select code points. On full-Unicode
+  builds (host and Amiga unicode), case conversion and classification use
+  Unicode 16.0.0 data; `str.isidentifier()` recognizes Unicode names. Source
+  identifiers accept the CPython Unicode 16 `str.isidentifier()` profile in
+  valid UTF-8. Names are compared after complete Unicode 16 NFKC
+  normalization; keyword recognition remains exact ASCII matching before
+  normalization, and original source byte spans are retained (D-0053).
+  String `strip`/`lstrip`/`rstrip`, default `split`/`rsplit`, and
   `splitlines` use Unicode code points and match CPython's whitespace/line
-  boundaries. Unicode whitespace is still rejected in source code (including
-  NBSP). Malformed UTF-8 is rejected by these operations. Unicode
-  `translate`/`maketrans`, exact `repr`/`ascii` escaping, and full formatting
-  remain incomplete; see the compatibility notes.
+  boundaries. The default Amiga slim build keeps UTF-8 scalars but restricts
+  identifiers and table-backed methods to ASCII (D-0054). Unicode whitespace
+  is still rejected in source code (including NBSP). Malformed UTF-8 is
+  rejected by these operations. Unicode `translate`/`maketrans`, exact
+  `repr`/`ascii` escaping, and full formatting remain incomplete; see the
+  compatibility notes.
 - `list`, `tuple` (parenthesized displays `()`, `(a,)`, `(a, b)`; assignment
   also accepts unparenthesized expression lists such as `x = 1, 2`), `dict`, `set`.
 - Hashable keys: `None`, `bool`, `int`, `str`, and tuples of hashable items. Lists, dicts, sets, files, functions, and modules are unhashable.
