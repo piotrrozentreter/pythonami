@@ -7,6 +7,15 @@ targets remain a single `NAME`. Assignment and `for` statements accept a fixed
 name list (D-0038). `star_expr`, async, nested unpack, multiple inheritance,
 and `yield` as an expression (including `yield from`) are not part of this grammar.
 
+On full-Unicode builds, source `NAME` tokens accept UTF-8 characters that
+match the checked-in Unicode 16.0.0 CPython `str.isidentifier()` start/continue
+profile (underscore may start a name). Keyword recognition remains exact ASCII
+matching during tokenization. Name resolution uses complete Unicode 16
+NFKC-normalized identifier identity, while the original source bytes remain
+the token span for diagnostics (D-0053). The default Amiga slim build accepts
+only ASCII `NAME` tokens (D-0054). Unicode whitespace is not added by this
+rule; for example, NBSP is rejected as source whitespace.
+
 Comparison operators include membership:
 
 ```ebnf

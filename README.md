@@ -1,6 +1,6 @@
 # Python68K
 
-**Version 0.8.1** — Copyright © 2026 Piotr Rozentreter (Rozsoft)
+**Version 0.9.0** — Copyright © 2026 Piotr Rozentreter (Rozsoft)
 
 Python68K is a deliberately restricted, Python-compatible language and runtime for classic **Motorola 68000** Amiga systems (AmigaOS 2.x+), with a modern **Linux/host** build for development and testing.
 
@@ -39,7 +39,10 @@ Executable name: `pythonami`
 - Sets: `{a, b}`, `set()`, `.add` / `.remove` / `.discard`
 - Comprehensions (0.6): `[expr for x in iterable if cond]`, nested `for`,
   `{expr for ...}`, `{k: v for ...}`. Targets bind like `for` (no nested scope).
-- Strings: literals, concat, index, slice, `len`
+- Strings: UTF-8 literals/escapes, concat, code-point index/slice/iteration,
+  unpacking, `len`, Unicode-scalar `ord`/`chr`; host and Amiga-unicode add
+  Unicode 16 case/classifiers/NFKC identifiers; default Amiga slim stays
+  ASCII for those table-backed paths (D-0054)
 - Limited attributes (`obj.name` → bound method or module export)
 - `range(stop)`, `range(start, stop)`, `range(start, stop, step)`
 
@@ -108,8 +111,18 @@ including the Intuition/ASL tools and OS-cooperative graphics extension; see
 - Host unit tests and language fixture diffs (`make test`)
 - Error reporting with frame traceback
 
-### Not in 0.8.1
-Multiple inheritance, metaclasses, `super()`, descriptors, operator dunders, Unicode, bytes, generator `send` / `throw` / `close()` / `yield from`, closures, nested `def` outside methods, method-style `open()` / `file.read()` / keyword `encoding=` / `FileNotFoundError` (planned beyond 0.8; `fopen` remains), seek, relative imports, `from x import *`, Amiga `ENV:` GetVar/SetVar, frozen emulator/hardware differential sign-off.
+### Not in 0.9.0
+Unicode identifiers are NFKC-normalized and selected trimming/splitting
+operations are Unicode-aware; remaining gaps include Unicode
+`translate`/`maketrans`, exact `repr`/`ascii` escaping, and full formatting.
+Unicode whitespace in source is rejected (including NBSP).
+Isolated surrogate code points, `bytes`/`bytearray`/encoding, multiple inheritance,
+metaclasses, `super()`, descriptors, operator dunders, generator `send` /
+`throw` / `close()` / `yield from`, closures, nested `def` outside methods,
+method-style `open()` / `file.read()` / keyword `encoding=` /
+`FileNotFoundError` (planned beyond 0.8; `fopen` remains), seek, relative
+imports, `from x import *`, Amiga `ENV:` GetVar/SetVar, frozen
+emulator/hardware differential sign-off.
 
 ---
 
@@ -119,8 +132,10 @@ Multiple inheritance, metaclasses, `super()`, descriptors, operator dunders, Uni
 make help                 # list targets
 make host                 # → build/host/pythonami (debug)
 make host MODE=release
-make amiga                # → ./pythonami (Amiga release Hunk)
+make amiga                # → ./pythonami (Amiga slim release Hunk)
 make amiga MODE=debug     # → ./pythonami-debug
+make amiga-unicode        # → ./pythonami-unicode (full Unicode 16 tables)
+make amiga-unicode MODE=debug  # → ./pythonami-unicode-debug
 make amiga-ext            # → Amiga LoadSeg plugins (demo, GUI, ASL, graphics)
 make test                 # host unit + language tests
 make clean

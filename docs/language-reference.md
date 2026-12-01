@@ -7,7 +7,22 @@ Symbol analysis classifies names using local, module-global, builtin, and undefi
 ## Values
 
 - Scalars: signed 32-bit `int` (checked overflow), `bool`, `None`, IEEE-754 binary32 `float` (no NaN/Inf; no 68881; integer-only software in `src/float.c`).
-- `str`: 8-bit strings (not Unicode).
+- `str`: UTF-8-backed Unicode scalar strings. `len`, indexing, slicing,
+  iteration, `ord`, and `chr` count and select code points. On full-Unicode
+  builds (host and Amiga unicode), case conversion and classification use
+  Unicode 16.0.0 data; `str.isidentifier()` recognizes Unicode names. Source
+  identifiers accept the CPython Unicode 16 `str.isidentifier()` profile in
+  valid UTF-8. Names are compared after complete Unicode 16 NFKC
+  normalization; keyword recognition remains exact ASCII matching before
+  normalization, and original source byte spans are retained (D-0053).
+  String `strip`/`lstrip`/`rstrip`, default `split`/`rsplit`, and
+  `splitlines` use Unicode code points and match CPython's whitespace/line
+  boundaries. The default Amiga slim build keeps UTF-8 scalars but restricts
+  identifiers and table-backed methods to ASCII (D-0054). Unicode whitespace
+  is still rejected in source code (including NBSP). Malformed UTF-8 is
+  rejected by these operations. Unicode `translate`/`maketrans`, exact
+  `repr`/`ascii` escaping, and full formatting remain incomplete; see the
+  compatibility notes.
 - `list`, `tuple` (parenthesized displays `()`, `(a,)`, `(a, b)`; assignment
   also accepts unparenthesized expression lists such as `x = 1, 2`), `dict`, `set`.
 - Hashable keys: `None`, `bool`, `int`, `str`, and tuples of hashable items. Lists, dicts, sets, files, functions, and modules are unhashable.
@@ -39,7 +54,7 @@ Module-level `class Name:` or `class Name(Base):` with a single base (default `o
 
 ## Attributes
 
-Limited attribute access on builtin containers remains a static per-type method table (Level 0.3). User instances and types use dict/class lookup as above. Modules still resolve exports in their global table. `list.append` / `list.pop` exist alongside `list_append` / `list_pop`. Dict: `get`, `keys`, `values`, `items`, `pop`. Set: `add`, `remove`, `discard`. Strings: ASCII/8-bit methods including case (`upper`/`lower`/`capitalize`/`swapcase`/`title`/`casefold`), search (`find`/`rfind`/`index`/`rindex`/`count`/`startswith`/`endswith`), trim (`strip`/`lstrip`/`rstrip`/`removeprefix`/`removesuffix`), split/join (`split`/`rsplit`/`splitlines`/`partition`/`rpartition`/`join`), `replace`, align (`center`/`ljust`/`rjust`/`zfill`), `expandtabs`, `translate`, and classifiers (`isalnum`…`isupper`). Methods are positional-only (no kwargs).
+Limited attribute access on builtin containers remains a static per-type method table (Level 0.3). User instances and types use dict/class lookup as above. Modules still resolve exports in their global table. `list.append` / `list.pop` exist alongside `list_append` / `list_pop`. Dict: `get`, `keys`, `values`, `items`, `pop`. Set: `add`, `remove`, `discard`. Strings: case (`upper`/`lower`/`capitalize`/`swapcase`/`title`/`casefold`), search (`find`/`rfind`/`index`/`rindex`/`count`/`startswith`/`endswith`), trim (`strip`/`lstrip`/`rstrip`/`removeprefix`/`removesuffix`), split/join (`split`/`rsplit`/`splitlines`/`partition`/`rpartition`/`join`), `replace`, align (`center`/`ljust`/`rjust`/`zfill`), `expandtabs`, `translate`, and classifiers (`isalnum`…`isupper`). Search ranges and results, replacement boundaries, padding widths, and tab columns use Unicode code points; case conversion and classifiers use Unicode 16.0.0 data. Default trimming/splitting uses Unicode whitespace; `splitlines` recognizes the complete supported Python line-boundary set. `translate`/`maketrans`, exact Unicode `repr`/`ascii`, and full formatting remain incomplete. Methods are positional-only (no kwargs).
 
 ## Imports (0.5)
 
@@ -105,7 +120,17 @@ each element is produced, so that case differs deliberately.
 
 `print`, `input`, `len`, `range`, `list`, `tuple`, `dict`, `set`, `list_pop`, `list_append`, `int`, `float`, `str`, `bool`, `abs`, `min`, `max`, `sum`, `iter`, `next`, `sorted`, `ord`, `chr`, `repr`, `ascii`, `all`, `any`, `format`, `maketrans`, `exit`, plus 0.2.0 file builtins `fopen`/`fclose`/`fread`/`freadline`/`fwrite`/`exists`/`remove`/`rename` (modes `r`/`w`/`a`/`rb`/`wb`/`ab`). Host: `getenv`/`setenv`/`unsetenv`. Amiga: `assign_get`/`assign_add`/`assign_remove`, and `load_library(path)` for LoadSeg `*.py68k` plugins (see `docs/amiga-extensions.md`).
 
-`ord`/`chr` operate on one byte (`0..255`). `format` supports a minimal int subset (`''`, `d`, width, zero-pad such as `04d`). `maketrans` builds a translation `dict` for `str.translate`. `ascii` escapes bytes `>= 128` as `\xHH`. `sum(iterable[, start])` adds list/tuple numbers with optional numeric `start` (default `0`); float promotes like `+` (D-0041). `iter(x)` / `next(it[, default])` use the same `Py68Range` cursor as `for`, and accept generators (D-0042, D-0045); exhaustion raises catchable `StopIteration`. Restricted f-strings `f"...{expr}..."` support `!s`/`!r`/`!a` and literal `:spec` matching `format()` (D-0043).
+`ord`/`chr` operate on one Unicode scalar value (`chr` excludes surrogate
+code points). String-literal `\xHH`, `\uHHHH`, and `\UHHHHHHHH` escapes encode
+their value as UTF-8. `format` supports a minimal int subset (`''`, `d`, width,
+zero-pad such as `04d`). `maketrans` builds a translation `dict` for
+`str.translate`. `ascii` still escapes high bytes as `\xHH` pending Unicode
+representation work. `sum(iterable[, start])` adds list/tuple numbers with
+optional numeric `start` (default `0`); float promotes like `+` (D-0041).
+`iter(x)` / `next(it[, default])` use the same `Py68Range` cursor as `for`, and
+accept generators (D-0042, D-0045); exhaustion raises catchable
+`StopIteration`. Restricted f-strings `f"...{expr}..."` support
+`!s`/`!r`/`!a` and literal `:spec` matching `format()` (D-0043).
 
 Time builtins are `time()` (epoch seconds as binary32 `float`), `sleep(seconds)`,
 `ctime([seconds])`, `localtime([seconds])`, `strftime(format, [localtime])`,
@@ -128,4 +153,17 @@ multitasking, so no program has to yield for other programs to run.
 
 ## Still not implemented
 
-Unicode, bytes/bytearray/`encode`, generator `send`/`throw`/`close()`, `yield from`, `yield` as an expression, async generators, closures, nested `def` (outside class methods), multiple inheritance, metaclasses, `super()`, descriptors/`property`, operator overloading, nested classes, async, `match`, starred unpacking (`a, *rest`, `*args`/`**kwargs`), nested unpacking (`(a, b), c = …`), relative imports, `from x import *`, AmigaDOS `ENV:` GetVar/SetVar, file seek, encodings, method-style `open()` / `file.read()` with keyword `encoding=` and `FileNotFoundError` (planned beyond 0.8; today use `fopen`/`fread`), full `str.format`/`format_map`, nested/raw/bytes f-string prefixes, `eval`/`exec`/`compile`, `enumerate`/`reversed` and `iter(callable, sentinel)`, and Language Level freeze after owner emulator/hardware verification.
+Full Unicode `translate`/`maketrans`, exact Unicode `repr`/`ascii` escaping,
+full formatting, isolated surrogate code points, `bytes`/`bytearray`/`encode`,
+generator
+`send`/`throw`/`close()`, `yield from`, `yield` as an expression, async
+generators, closures, nested `def` (outside class methods), multiple
+inheritance, metaclasses, `super()`, descriptors/`property`, operator
+overloading, nested classes, async, `match`, starred unpacking (`a, *rest`,
+`*args`/`**kwargs`), nested unpacking (`(a, b), c = …`), relative imports,
+`from x import *`, AmigaDOS `ENV:` GetVar/SetVar, file seek, encodings,
+method-style `open()` / `file.read()` with keyword `encoding=` and
+`FileNotFoundError` (planned beyond 0.8; today use `fopen`/`fread`), full
+`str.format`/`format_map`, nested/raw/bytes f-string prefixes, `eval`/`exec`/
+`compile`, `enumerate`/`reversed` and `iter(callable, sentinel)`, and Language
+Level freeze after owner emulator/hardware verification.

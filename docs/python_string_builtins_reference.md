@@ -498,8 +498,8 @@ len('e\u0301')                  # 2, e plus combining accent
 - `upper`, `lower`, `capitalize`, `swapcase`
 - `find`, `rfind`, `index`, `rindex`, `count`
 - `startswith`, `endswith`
-- `strip`, `lstrip`, `rstrip`
-- `split`, `rsplit`, `join`, `splitlines`
+- Unicode-aware `strip`, `lstrip`, `rstrip`
+- Unicode-aware default `split`, `rsplit`, `splitlines`; `join`
 - `replace`
 - Common `is...` classification methods
 
@@ -508,15 +508,15 @@ len('e\u0301')                  # 2, e plus combining accent
 - `partition`, `rpartition`
 - `removeprefix`, `removesuffix`
 - `center`, `ljust`, `rjust`, `zfill`
-- `title`, `casefold`, remaining classifiers
+- Unicode 16 case mapping and classifiers (implemented)
 - `expandtabs`, `maketrans`, `translate`
 
 ### Phase 4: advanced behavior
 
 - `format`, `format_map`, f-strings
 - `encode`, byte conversion
-- Full Unicode mappings and classifications
-- Exact `repr` and `ascii` escaping
+- Full Unicode `translate` / `maketrans` and exact Unicode `repr` / `ascii`
+  escaping
 - `eval`, `exec`, and `compile`, if needed
 
 ---
@@ -544,7 +544,21 @@ len('e\u0301')                  # 2, e plus combining accent
 [x] upper         [x] zfill
 ```
 
-Notes: `encode` deferred (no `bytes`). `format` / `format_map` deferred as methods; minimal builtin `format(value, spec)` covers int padding. `maketrans` is a builtin (no `str` type object). `casefold` is ASCII `lower`. Classifiers are ASCII/8-bit only (see D-0024).
+Notes: core Unicode scalar operations (`len`, indexing, slicing, iteration,
+`ord`, and `chr`), full case mappings, and classifiers are implemented using
+Unicode 16.0.0 data on full-Unicode builds. `str.isidentifier()` recognizes
+Unicode names, and the source tokenizer accepts the same CPython
+`str.isidentifier()` profile with complete NFKC name identity (D-0053);
+keyword recognition is exact ASCII, and Unicode whitespace in source
+(including NBSP) is rejected. Trimming, default splitting, and splitlines use
+Unicode code points and reject malformed UTF-8. The default Amiga slim build
+keeps UTF-8 scalars but uses ASCII for identifiers and table-backed methods
+(D-0054). Search bounds/results, replacement boundaries, padding widths, and
+tab columns use code points. Unicode `translate`/`maketrans`, exact
+`repr`/`ascii` escaping, and full formatting remain incomplete.
+`encode` is deferred until `bytes` exists. `format` / `format_map` are deferred
+as methods; minimal builtin `format(value, spec)` covers int padding.
+`maketrans` is a builtin (no `str` type object).
 
 ### Import-free built-ins relevant to text
 

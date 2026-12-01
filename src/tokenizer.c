@@ -1,6 +1,7 @@
 /* 2026 by Piotr Rozentreter (Rozsoft) */
 
 #include "py68k_tokenizer.h"
+#include "py68k_unicode.h"
 
 #include <stddef.h>
 
@@ -26,6 +27,115 @@ static int py68_is_name_start(Py68U8 character)
 static int py68_is_name_continue(Py68U8 character)
 {
     return py68_is_name_start(character) || py68_is_digit(character);
+}
+
+/* Decode one strict UTF-8 scalar value. Identifier spans continue to use
+   source bytes; this helper only classifies the code point at a byte offset. */
+static int py68_decode_identifier_codepoint(const Py68U8 *data,
+                                             Py68U32 length,
+                                             Py68U32 position,
+                                             Py68U32 *codepoint,
+                                             Py68U32 *width)
+{
+    Py68U8 first;
+    Py68U8 second;
+    Py68U8 third;
+    Py68U8 fourth;
+
+    if (position >= length) {
+        return 0;
+    }
+    first = data[position];
+    if (first < 0x80) {
+        *codepoint = first;
+        *width = 1;
+        return 1;
+    }
+    if (first >= 0xc2 && first <= 0xdf) {
+        if (length - position < 2) {
+            return 0;
+        }
+        second = data[position + 1];
+        if (second < 0x80 || second > 0xbf) {
+            return 0;
+        }
+        *codepoint = ((Py68U32)(first & 0x1f) << 6) |
+                     (Py68U32)(second & 0x3f);
+        *width = 2;
+        return 1;
+    }
+    if (first >= 0xe0 && first <= 0xef) {
+        if (length - position < 3) {
+            return 0;
+        }
+        second = data[position + 1];
+        third = data[position + 2];
+        if (third < 0x80 || third > 0xbf ||
+            (first == 0xe0 && (second < 0xa0 || second > 0xbf)) ||
+            (first == 0xed && (second < 0x80 || second > 0x9f)) ||
+            (first != 0xe0 && first != 0xed &&
+             (second < 0x80 || second > 0xbf))) {
+            return 0;
+        }
+        *codepoint = ((Py68U32)(first & 0x0f) << 12) |
+                     ((Py68U32)(second & 0x3f) << 6) |
+                     (Py68U32)(third & 0x3f);
+        *width = 3;
+        return 1;
+    }
+    if (first >= 0xf0 && first <= 0xf4) {
+        if (length - position < 4) {
+            return 0;
+        }
+        second = data[position + 1];
+        third = data[position + 2];
+        fourth = data[position + 3];
+        if (third < 0x80 || third > 0xbf ||
+            fourth < 0x80 || fourth > 0xbf ||
+            (first == 0xf0 && (second < 0x90 || second > 0xbf)) ||
+            (first == 0xf4 && (second < 0x80 || second > 0x8f)) ||
+            (first != 0xf0 && first != 0xf4 &&
+             (second < 0x80 || second > 0xbf))) {
+            return 0;
+        }
+        *codepoint = ((Py68U32)(first & 0x07) << 18) |
+                     ((Py68U32)(second & 0x3f) << 12) |
+                     ((Py68U32)(third & 0x3f) << 6) |
+                     (Py68U32)(fourth & 0x3f);
+        *width = 4;
+        return 1;
+    }
+    return 0;
+}
+
+static int py68_is_name_start_at(const Py68U8 *data, Py68U32 length,
+                                 Py68U32 position, Py68U32 *width)
+{
+    Py68U32 codepoint;
+
+    if (!py68_decode_identifier_codepoint(data, length, position,
+                                          &codepoint, width)) {
+        return 0;
+    }
+    if (codepoint < 0x80) {
+        return py68_is_name_start((Py68U8)codepoint);
+    }
+    return py68_unicode_is_identifier_start(codepoint);
+}
+
+static int py68_is_name_continue_at(const Py68U8 *data, Py68U32 length,
+                                    Py68U32 position, Py68U32 *width)
+{
+    Py68U32 codepoint;
+
+    if (!py68_decode_identifier_codepoint(data, length, position,
+                                          &codepoint, width)) {
+        return 0;
+    }
+    if (codepoint < 0x80) {
+        return py68_is_name_continue((Py68U8)codepoint);
+    }
+    return py68_unicode_is_identifier_continue(codepoint);
 }
 
 static Py68U32 py68_token_size(Py68U32 count)
@@ -213,7 +323,8 @@ static int py68_is_valid_escape(Py68U8 character)
     return character == (Py68U8)'\\' || character == (Py68U8)'\'' ||
            character == (Py68U8)'"' || character == (Py68U8)'n' ||
            character == (Py68U8)'r' || character == (Py68U8)'t' ||
-           character == (Py68U8)'x';
+           character == (Py68U8)'x' || character == (Py68U8)'u' ||
+           character == (Py68U8)'U';
 }
 
 /* On entry, *position is at the opening quote. On success, *position is past
@@ -242,6 +353,18 @@ static int py68_scan_quoted_string(const Py68U8 *data, Py68U32 length,
                     return 0;
                 }
                 py68_advance(position, column);
+            } else if (data[*position] == (Py68U8)'u' ||
+                       data[*position] == (Py68U8)'U') {
+                Py68U32 digits = data[*position] == (Py68U8)'u' ? 4 : 8;
+                Py68U32 index;
+                py68_advance(position, column);
+                for (index = 0; index < digits; ++index) {
+                    if (*position >= length ||
+                        !py68_is_hex_digit(data[*position]))
+                        return 0;
+                    py68_advance(position, column);
+                }
+                continue;
             }
         }
         py68_advance(position, column);
@@ -308,6 +431,7 @@ Py68Status py68_tokenize(Py68Allocator *allocator,
         Py68U32 start;
         Py68U32 start_line;
         Py68U16 start_column;
+        Py68U32 identifier_width;
         Py68TokenKind kind;
 
         if (at_line_start && group_count == 0) {
@@ -445,12 +569,13 @@ Py68Status py68_tokenize(Py68Allocator *allocator,
         start_line = line;
         start_column = column;
         kind = PY68_TOKEN_EOF;
-        if (py68_is_name_start(character)) {
+        if (py68_is_name_start_at(source->data, source->length, position,
+                                  &identifier_width)) {
             Py68U8 next;
             Py68U8 next2;
             int handled_string_prefix = 0;
 
-            if (position + 1 < source->length) {
+            if (character < 0x80 && position + 1 < source->length) {
                 next = source->data[position + 1];
                 if ((character == (Py68U8)'f' || character == (Py68U8)'F') &&
                     (next == (Py68U8)'\'' || next == (Py68U8)'"')) {
@@ -512,8 +637,13 @@ Py68Status py68_tokenize(Py68Allocator *allocator,
             }
             if (!handled_string_prefix) {
                 while (position < source->length &&
-                       py68_is_name_continue(source->data[position])) {
-                    py68_advance(&position, &column);
+                       py68_is_name_continue_at(source->data, source->length,
+                                                position,
+                                                &identifier_width)) {
+                    while (identifier_width != 0) {
+                        py68_advance(&position, &column);
+                        --identifier_width;
+                    }
                 }
                 kind = py68_keyword(source->data, start, position - start);
             }

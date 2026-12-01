@@ -141,11 +141,18 @@ Py68Status py68_iterable_get_iter(Py68Runtime *runtime, Py68Value value,
         Py68String *string = (Py68String *)value.as.object;
         Py68List *list;
         Py68U32 index;
+        Py68U32 length;
+        Py68U32 byte_offset = 0;
         Py68Status status = py68_list_new(runtime, &list);
         if (status != PY68_STATUS_OK) return status;
-        for (index = 0; index < string->length; ++index) {
+        status = py68_string_codepoint_length(string, &length);
+        if (status != PY68_STATUS_OK) {
+            py68_object_release(runtime, &list->base);
+            return status;
+        }
+        for (index = 0; index < length; ++index) {
             Py68String *ch;
-            status = py68_string_new_copy(runtime, string->data + index, 1, &ch);
+            status = py68_string_next_char(runtime, string, &byte_offset, &ch);
             if (status != PY68_STATUS_OK) {
                 py68_object_release(runtime, &list->base);
                 return status;

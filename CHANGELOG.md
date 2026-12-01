@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.1
+## 0.9.0
 
 ### Fixed
 
@@ -16,6 +16,13 @@
 
 ### Added
 
+- **Unicode identifier normalization and string boundaries:** Unicode 16 NFKC
+  name identity with exact ASCII keyword tokenization, plus Unicode-aware
+  trimming, default splitting, and the complete Python splitlines boundary
+  set. Unicode whitespace in source remains rejected (including NBSP).
+  Tables live in a single `src/unicode_data.c` TU. Host builds are always
+  full-Unicode; Amiga ships slim default (`pythonami`, ~215 KiB) and
+  `make amiga-unicode` (`pythonami-unicode`, ~688 KiB) (D-0054).
 - **Amiga OS custom-screen graphics plugin:** `ext/amiga_gfx/amiga_gfx.py68k`
   (OpenScreen / Workbench `open_window` / SetRGB4 / RastPort draw / blit /
   soft BOBs with optional background save/`bob_draw` restore /

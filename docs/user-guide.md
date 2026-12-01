@@ -20,7 +20,7 @@ does not execute it; use it before `-c` or the script path.
 
 | Command | Example | Description |
 | --- | --- | --- |
-| Show version | `pythonami -V` | Prints the current version, `Python68K 0.8.1`. `--version` is the long form. |
+| Show version | `pythonami -V` | Prints the current version, `Python68K 0.9.0`. `--version` is the long form. |
 | Show help | `pythonami --help` | Prints the usage line. Running `pythonami` with no input does the same. |
 | Run a script | `pythonami examples/hello.py` | Loads, compiles, verifies, and executes one `.py` source file. |
 | Pass script arguments | `pythonami examples/test_features.py one two` | Makes the script path and following arguments available as `sys.argv`. |
@@ -113,7 +113,7 @@ repository build/test commands.
 This is a user-facing summary; the authoritative grammar and semantics are in
 [`language-reference.md`](language-reference.md) and `docs/grammar.ebnf`.
 
-- Values: `int`, `bool`, `None`, binary32 `float`, 8-bit `str`, `list`,
+- Values: `int`, `bool`, `None`, binary32 `float`, UTF-8 `str`, `list`,
   `tuple`, `dict`, `set`.
 - Operators: arithmetic `+ - * / // %`, comparisons `== != < <= > >=`,
   identity `is` / `is not`, membership `in` / `not in`, boolean `and` / `or` /
@@ -137,7 +137,7 @@ modules noted below. Full argument semantics are in
 | --- | --- | --- |
 | Output / input | `print`, `input` | `input([prompt])` returns one line without the trailing newline. |
 | Collections | `len`, `range`, `list`, `tuple`, `dict`, `set`, `list_append`, `list_pop`, `sorted`, `iter`, `next` | `iter`/`next` share the `for`-loop cursor, also accept generators, and raise `StopIteration`. `list`/`tuple`/`set`/`sorted` consume a generator argument. |
-| Conversion / inspection | `int`, `float`, `str`, `bool`, `abs`, `min`, `max`, `sum`, `ord`, `chr`, `repr`, `ascii`, `format`, `maketrans`, `all`, `any` | `ord`/`chr` operate on one byte (`0..255`); `format` supports a minimal int subset. `sum`/`all`/`any` consume a generator argument; `min`/`max` take two values and do not. |
+| Conversion / inspection | `int`, `float`, `str`, `bool`, `abs`, `min`, `max`, `sum`, `ord`, `chr`, `repr`, `ascii`, `format`, `maketrans`, `all`, `any` | `ord`/`chr` operate on one Unicode scalar value (`chr` excludes surrogates); `format` supports a minimal int subset. `sum`/`all`/`any` consume a generator argument; `min`/`max` take two values and do not. |
 | File I/O | `fopen`, `fclose`, `fread`, `freadline`, `fwrite`, `exists`, `remove`, `rename` | `fopen(path, mode)` accepts `r`/`w`/`a`/`rb`/`wb`/`ab`; file handles support `with fopen(...) as f:`. |
 | Environment (host) | `getenv`, `setenv`, `unsetenv` | Host process environment only. |
 | Amiga assigns | `assign_get`, `assign_add`, `assign_remove` | AmigaDOS logical assigns; Amiga build only. |
@@ -204,7 +204,7 @@ decisions.
 | Area | Standard Python | Python68K |
 | --- | --- | --- |
 | Numeric types | Arbitrary-precision `int`, `float` (double), `complex` | Checked 32-bit `int` (raises `OverflowError`), binary32 `float` (no NaN/Inf), no `complex` |
-| Strings | Unicode `str`, separate `bytes`/`bytearray` | 8-bit `str` only; no `bytes`, `bytearray`, or `encode`/`decode` |
+| Strings | Unicode `str`, separate `bytes`/`bytearray` | UTF-8 `str`; core code-point operations; full-Unicode builds add Unicode 16 case/classifiers/NFKC identifiers (D-0053); Amiga slim is ASCII for those table-backed paths (D-0054); no `bytes`/`bytearray`/encoding |
 | Classes | `class`, instances, single inheritance, `__init__`, bound methods | Language Level 0.8; no MI/`super()`/descriptors |
 | Functions | Closures, nested `def`, `*args`/`**kwargs`, default/keyword args | `def` without nesting or closures; methods are positional-only |
 | Iteration | Generators with `send`/`throw`/`close`/`yield from`, `enumerate`, `reversed` | `yield` generators and generator expressions (free variables snapshotted at creation), comprehensions, `iter`/`next`; no `send`/`throw`/`close`/`yield from` |
@@ -223,7 +223,12 @@ no scheduled release; treat scripts depending on them as unsupported until
 `language-reference.md` records otherwise:
 
 - Multiple inheritance, metaclasses, `super()`, descriptors/`property`, operator dunders.
-- Unicode text and the `bytes`/`bytearray` types.
+- Unicode `translate`/`maketrans`, exact Unicode `repr`/`ascii` escaping, full
+  formatting, isolated surrogate code points, and `bytes`/`bytearray`/encoding.
+  Full-Unicode builds already use the CPython Unicode 16 `str.isidentifier()`
+  profile with NFKC identity and Unicode trimming/splitting; Amiga slim keeps
+  ASCII for those table-backed paths (D-0054). Unicode whitespace in source
+  (including NBSP) remains rejected (D-0053).
 - Generator `send`/`throw`/`close()`, `yield from`, and `yield` as an expression.
 - Closures and nested `def` outside class methods (generator expressions snapshot enclosing locals
   instead of capturing them).

@@ -1,5 +1,106 @@
 # Decisions
 
+## D-0054: Dual Amiga Unicode build profiles
+
+- Context: Full Unicode 16.0.0 property, case, and NFKC tables are about
+  0.5 MiB of read-only data after deduplicating into a single translation
+  unit. That cost is acceptable on host builds and on Amiga systems with
+  enough RAM, but it is too large for a default low-end Amiga executable.
+- Decision: Ship two Amiga profiles and keep host always full-Unicode.
+  Default `make amiga` / `amiga-release` / `amiga-debug` produce the slim
+  binaries `pythonami` / `pythonami-debug` without `-DPY68K_UNICODE` and
+  without linking `src/unicode_data.c`. `make amiga-unicode` /
+  `amiga-unicode-release` / `amiga-unicode-debug` produce
+  `pythonami-unicode` / `pythonami-unicode-debug` with `-DPY68K_UNICODE=1`
+  and the checked-in tables. Host GCC builds always define
+  `PY68K_UNICODE=1`. Slim keeps UTF-8 `str` storage and code-point
+  `len`/index/slice/`ord`/`chr` (D-0051) but uses ASCII identifiers,
+  ASCII case/classifiers/default whitespace, ASCII `splitlines` endings,
+  and identity NFKC. Full-Unicode Amiga matches the host Unicode contract
+  (D-0051/D-0053).
+- Alternatives considered: One Amiga binary with full tables; BMP-only or
+  ASCII-only Amiga as the sole profile; host slim builds.
+- Consequences: Measured vbcc `+aos68k` release Hunk sizes on this branch
+  were about 215 KiB slim and 688 KiB full-Unicode (~473 KiB table delta).
+  Scripts that need non-ASCII identifiers or Unicode string methods on
+  Amiga must use the unicode binary. Docs and makefiles must name both
+  profiles explicitly.
+
+## D-0052: Unicode source identifiers
+
+- Context: The implementation brief's original Level 0.1 contract excludes
+  Unicode, while the latest user request explicitly continues the Unicode
+  strings work and asks for source identifiers using the generated Unicode 16
+  XID data. The string runtime already stores UTF-8 and provides the generated
+  identifier properties.
+- Decision: Tokenize valid UTF-8 source names with Unicode 16.0.0
+  XID_Start/XID_Continue rules and preserve their original byte spans. Keep
+  keyword matching exact and ASCII-only. Do not normalize names, alter source
+  whitespace, or change string/bytes behavior in this increment.
+- Alternatives considered: Follow the older Level 0.1 ASCII-only rule and
+  reject the latest requested feature; normalize names to NFKC; broaden
+  Unicode whitespace or encoding support at the same time.
+- Consequences: Unicode identifiers are an explicit narrow extension to the
+  older language-level restriction. Canonically equivalent names remain
+  distinct, malformed UTF-8 does not form identifiers, and Unicode whitespace
+  remains unsupported. Tokenizer and language regressions cover the boundary.
+  This identifier policy is superseded by D-0053.
+
+## D-0053: Unicode NFKC identifiers and string whitespace
+
+- Context: The latest Unicode increment requires CPython-compatible Unicode
+  16 NFKC normalization for source identifiers and Unicode-aware whitespace
+  behavior in selected string methods. D-0052 explicitly deferred both.
+- Decision: Keep tokenization based on the checked-in Unicode 16.0.0
+  CPython `str.isidentifier()` property bits (not a raw UAX-31 XID dump)
+  and recognize keywords only from their exact ASCII source spelling. At
+  name resolution and compiled-name boundaries, compare and store
+  identifiers using complete Unicode 16 NFKC normalization; retain original
+  source byte spans for diagnostics. Generate and check in decomposition,
+  combining-class, and composition data so runtime behavior has no locale or
+  host Unicode-library dependency. Make `strip`/`lstrip`/`rstrip`, default
+  `split`/`rsplit`, and `splitlines` operate on validated Unicode code points
+  while retaining byte offsets into UTF-8 strings. Do not treat Unicode
+  whitespace as source whitespace: in particular, NBSP remains a
+  source-tokenization error. Amiga slim builds omit these tables (D-0054).
+- Alternatives considered: Normalize keyword-shaped Unicode tokens as
+  keywords; accept Unicode whitespace in source; rely on host locale/runtime
+  Unicode data; extend this increment to bytes, encoding, surrogates, or
+  unrelated string methods.
+- Consequences: NFKC-equivalent identifiers resolve to the same name, but a
+  fullwidth keyword spelling remains an identifier because keyword lookup
+  precedes normalization. The selected string methods match CPython's Unicode
+  whitespace and splitlines boundaries and reject malformed UTF-8 explicitly.
+  `bytes`/`bytearray`/encoding, surrogate code points, full Unicode
+  `translate`/`maketrans`, exact Unicode `repr`/`ascii`, and full formatting
+  remain out of scope.
+
+## D-0051: UTF-8 storage and code-point string primitives
+
+- Context: Python 3 strings are Unicode, while the initial Python68K contract
+  treated string payload bytes as characters (D-0024).
+- Decision: Store strings as UTF-8 bytes and retain `length` as the byte count
+  for allocation and byte-oriented platform boundaries. Cache the code-point
+  count and UTF-8 validity. Core `len`, indexing, slicing, iteration,
+  unpacking, `ord`, and `chr` operate on Unicode scalar values. `\xHH`,
+  `\uHHHH`, and `\UHHHHHHHH` literals encode the represented scalar as UTF-8.
+  Malformed UTF-8 is rejected by code-point operations. Case conversion and
+  string classification use generated Unicode 16.0.0 data, including full
+  case mappings and contextual final sigma.   `str.isidentifier()` recognizes Unicode identifier characters. Source
+  identifiers use the CPython Unicode 16 `str.isidentifier()` profile and
+  NFKC name identity on full-Unicode builds (D-0053); Amiga slim builds stay
+  ASCII-only for identifiers and table-backed methods (D-0054). String
+  whitespace methods and `splitlines` use Unicode code points on
+  full-Unicode builds; other string methods are still partly Unicode-aware;
+  surrogate values and `bytes` remain unsupported.
+- Alternatives considered: locale-sensitive C wide-character APIs; store
+  fixed-width code points, increasing string memory use on Amiga.
+- Consequences: Byte lengths remain distinct from Python-visible lengths.
+  Several string methods still have byte/ASCII behavior and must be migrated.
+  Unicode mapping/classification data is checked in and independent of host
+  locale. Regenerating it requires Python with Unicode 16.0.0 data and
+  `regex==2.5.162`; `regex` is not a runtime dependency.
+
 ## D-0050: Exception types with kind-tag bridge
 
 - Context: Level 0.4 matched `except` by comparing `Py68ErrorKind` to native
@@ -688,7 +789,7 @@
 - Alternatives considered: Keep them as keywords that introduce literal syntax only.
 - Consequences: `set = 1` is a legal (if unwise) assignment that shadows the builtin.
 
-## D-0024: 8-bit ASCII string methods vs CPython Unicode
+## D-0024: 8-bit ASCII string methods vs CPython Unicode (superseded by D-0051)
 
 - Context: The string builtins reference mirrors CPython Unicode `str` APIs. Python68K strings are 8-bit byte strings (Language Level contract), not Unicode.
 - Decision: Implement Phase-2/Phase-3 `str` methods and related text builtins with ASCII / 8-bit semantics only. Case mapping and classifiers operate on `A-Z`/`a-z` and ASCII digit/whitespace/printable ranges; other bytes are left unchanged (case) or rejected by classifiers as appropriate. `casefold` is an ASCII alias of `lower`. `isdecimal`/`isdigit`/`isnumeric` all mean ASCII `'0'-'9'`. `isidentifier` follows the tokenizer’s ASCII name rules. `chr` accepts `0..255` only (not `0..0x10FFFF`). Literal escapes `\\ \' \" \n \r \t \xHH` are decoded when materializing string constants.

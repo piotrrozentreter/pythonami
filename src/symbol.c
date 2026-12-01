@@ -1,17 +1,48 @@
 /* 2026 by Piotr Rozentreter (Rozsoft) */
 
 #include "py68k_symbol.h"
+#include "py68k_unicode.h"
 
 #include <stddef.h>
 #include <string.h>
 
-static int py68_symbol_equal(const Py68Source *source,
-                             Py68U32 left_offset, Py68U16 left_length,
-                             Py68U32 right_offset, Py68U16 right_length)
+static int py68_symbol_equal_key(const Py68Symbol *symbol,
+                                 const Py68U8 *canonical_name,
+                                 Py68U32 canonical_length)
 {
-    return left_length == right_length &&
-           memcmp(source->data + left_offset, source->data + right_offset,
-                  left_length) == 0;
+    return symbol->canonical_length == canonical_length &&
+           (canonical_length == 0 ||
+            memcmp(symbol->canonical_name, canonical_name,
+                   canonical_length) == 0);
+}
+
+static Py68Status py68_symbol_normalize(Py68Allocator *allocator,
+                                        const Py68Source *source,
+                                        Py68U32 offset, Py68U16 length,
+                                        Py68U8 **canonical_name,
+                                        Py68U32 *canonical_length)
+{
+    if (offset > source->length || length > source->length - offset)
+        return PY68_STATUS_INTERNAL_ERROR;
+    return py68_unicode_nfkc_normalize(
+        allocator, source->data + offset, length, canonical_name,
+        canonical_length);
+}
+
+static int py68_find_symbol_key(const Py68Symbol *items, Py68U16 count,
+                                const Py68U8 *canonical_name,
+                                Py68U32 canonical_length,
+                                Py68U16 *index_out)
+{
+    Py68U16 index;
+    for (index = 0; index < count; ++index) {
+        if (py68_symbol_equal_key(&items[index], canonical_name,
+                                  canonical_length)) {
+            if (index_out != NULL) *index_out = index;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void py68_symbol_error(Py68Error *error, Py68ErrorKind kind,
@@ -36,7 +67,24 @@ void py68_symbol_analysis_destroy(Py68Allocator *allocator,
 {
     Py68U16 index;
     for (index = 0; index < analysis->function_count; ++index) {
-        py68_free(allocator, PY68_MEM_SYMBOL,
+        Py68U16 symbol_index;
+        for (symbol_index = 0;
+             symbol_index < analysis->functions[index].parameter_count;
+             ++symbol_index)
+            py68_free(allocator, PY68_MEM_TEMP,
+                      analysis->functions[index].parameters[symbol_index]
+                          .canonical_name,
+                      analysis->functions[index].parameters[symbol_index]
+                          .canonical_length + 1);
+        for (symbol_index = 0;
+             symbol_index < analysis->functions[index].local_count;
+             ++symbol_index)
+            py68_free(allocator, PY68_MEM_TEMP,
+                      analysis->functions[index].locals[symbol_index]
+                          .canonical_name,
+                      analysis->functions[index].locals[symbol_index]
+                          .canonical_length + 1);
+        py68_free(allocator, PY68_MEM_TEMP,
                   analysis->functions[index].parameters,
                   (Py68U32)analysis->functions[index].parameter_capacity *
                   (Py68U32)sizeof(Py68Symbol));
@@ -45,6 +93,10 @@ void py68_symbol_analysis_destroy(Py68Allocator *allocator,
                   (Py68U32)analysis->functions[index].local_capacity *
                   (Py68U32)sizeof(Py68Symbol));
     }
+    for (index = 0; index < analysis->global_count; ++index)
+        py68_free(allocator, PY68_MEM_SYMBOL,
+                  analysis->globals[index].canonical_name,
+                  analysis->globals[index].canonical_length + 1);
     py68_free(allocator, PY68_MEM_SYMBOL, analysis->functions,
               (Py68U32)analysis->function_capacity *
               (Py68U32)sizeof(Py68FunctionSymbols));
@@ -78,6 +130,7 @@ static Py68Status py68_add_function(Py68Allocator *allocator,
         analysis->function_capacity = capacity;
     }
     *out = &analysis->functions[analysis->function_count++];
+    (*out)->allocator = allocator;
     (*out)->function = node;
     (*out)->parameters = NULL;
     (*out)->parameter_count = 0;
@@ -111,22 +164,6 @@ static Py68Status py68_add_symbol(Py68Allocator *allocator,
     return PY68_STATUS_OK;
 }
 
-static int py68_find_symbol(const Py68Source *source,
-                            const Py68Symbol *items, Py68U16 count,
-                            Py68U32 offset, Py68U16 length,
-                            Py68U16 *index_out)
-{
-    Py68U16 index;
-    for (index = 0; index < count; ++index) {
-        if (py68_symbol_equal(source, items[index].offset, items[index].length,
-                              offset, length)) {
-            if (index_out != NULL) *index_out = index;
-            return 1;
-        }
-    }
-    return 0;
-}
-
 static Py68Status py68_add_parameter(Py68Allocator *allocator,
                                      const Py68Source *source,
                                      Py68FunctionSymbols *function,
@@ -135,10 +172,16 @@ static Py68Status py68_add_parameter(Py68Allocator *allocator,
 {
     Py68Symbol symbol;
     Py68U16 index;
-    if (py68_find_symbol(source, function->parameters,
-                         function->parameter_count,
-                         parameter->as.name.offset,
-                         parameter->as.name.length, &index)) {
+    Py68Status status = py68_symbol_normalize(
+        allocator, source, parameter->as.name.offset,
+        parameter->as.name.length, &symbol.canonical_name,
+        &symbol.canonical_length);
+    if (status != PY68_STATUS_OK) return status;
+    if (py68_find_symbol_key(function->parameters, function->parameter_count,
+                             symbol.canonical_name, symbol.canonical_length,
+                             &index)) {
+        py68_free(allocator, PY68_MEM_TEMP, symbol.canonical_name,
+                  symbol.canonical_length + 1);
         py68_symbol_error(error, PY68_ERROR_SYNTAX, source,
                           parameter->location, "duplicate parameter name");
         return PY68_STATUS_SOURCE_ERROR;
@@ -146,9 +189,13 @@ static Py68Status py68_add_parameter(Py68Allocator *allocator,
     symbol.offset = parameter->as.name.offset;
     symbol.length = parameter->as.name.length;
     symbol.slot = function->parameter_count;
-    return py68_add_symbol(allocator, &function->parameters,
-                           &function->parameter_count,
-                           &function->parameter_capacity, symbol);
+    status = py68_add_symbol(allocator, &function->parameters,
+                             &function->parameter_count,
+                             &function->parameter_capacity, symbol);
+    if (status != PY68_STATUS_OK)
+        py68_free(allocator, PY68_MEM_TEMP, symbol.canonical_name,
+                  symbol.canonical_length + 1);
+    return status;
 }
 
 static Py68Status py68_add_local(Py68Allocator *allocator,
@@ -157,21 +204,35 @@ static Py68Status py68_add_local(Py68Allocator *allocator,
                                  Py68U32 offset, Py68U16 length)
 {
     Py68Symbol symbol;
-    if (py68_find_symbol(source, function->parameters,
-                         function->parameter_count, offset, length, NULL) ||
-        py68_find_symbol(source, function->locals, function->local_count,
-                         offset, length, NULL)) {
+    Py68Status status = py68_symbol_normalize(
+        allocator, source, offset, length, &symbol.canonical_name,
+        &symbol.canonical_length);
+    if (status != PY68_STATUS_OK) return status;
+    if (py68_find_symbol_key(function->parameters, function->parameter_count,
+                             symbol.canonical_name, symbol.canonical_length,
+                             NULL) ||
+        py68_find_symbol_key(function->locals, function->local_count,
+                             symbol.canonical_name, symbol.canonical_length,
+                             NULL)) {
+        py68_free(allocator, PY68_MEM_TEMP, symbol.canonical_name,
+                  symbol.canonical_length + 1);
         return PY68_STATUS_OK;
     }
     if (function->parameter_count + function->local_count == 65535U) {
+        py68_free(allocator, PY68_MEM_TEMP, symbol.canonical_name,
+                  symbol.canonical_length + 1);
         return PY68_STATUS_MEMORY_ERROR;
     }
     symbol.offset = offset;
     symbol.length = length;
     symbol.slot = (Py68U16)(function->parameter_count + function->local_count);
-    return py68_add_symbol(allocator, &function->locals,
-                           &function->local_count,
-                           &function->local_capacity, symbol);
+    status = py68_add_symbol(allocator, &function->locals,
+                             &function->local_count,
+                             &function->local_capacity, symbol);
+    if (status != PY68_STATUS_OK)
+        py68_free(allocator, PY68_MEM_TEMP, symbol.canonical_name,
+                  symbol.canonical_length + 1);
+    return status;
 }
 
 static Py68Status py68_add_global(Py68Allocator *allocator,
@@ -180,16 +241,27 @@ static Py68Status py68_add_global(Py68Allocator *allocator,
                                   Py68U32 offset, Py68U16 length)
 {
     Py68Symbol symbol;
-    if (py68_find_symbol(source, analysis->globals, analysis->global_count,
-                         offset, length, NULL)) {
+    Py68Status status = py68_symbol_normalize(
+        allocator, source, offset, length, &symbol.canonical_name,
+        &symbol.canonical_length);
+    if (status != PY68_STATUS_OK) return status;
+    if (py68_find_symbol_key(analysis->globals, analysis->global_count,
+                             symbol.canonical_name, symbol.canonical_length,
+                             NULL)) {
+        py68_free(allocator, PY68_MEM_TEMP, symbol.canonical_name,
+                  symbol.canonical_length + 1);
         return PY68_STATUS_OK;
     }
     symbol.offset = offset;
     symbol.length = length;
     symbol.slot = analysis->global_count;
-    return py68_add_symbol(allocator, &analysis->globals,
-                           &analysis->global_count,
-                           &analysis->global_capacity, symbol);
+    status = py68_add_symbol(allocator, &analysis->globals,
+                             &analysis->global_count,
+                             &analysis->global_capacity, symbol);
+    if (status != PY68_STATUS_OK)
+        py68_free(allocator, PY68_MEM_TEMP, symbol.canonical_name,
+                  symbol.canonical_length + 1);
+    return status;
 }
 
 static Py68Status py68_bind_unpack_locals(Py68Allocator *allocator,
@@ -749,35 +821,52 @@ Py68Status py68_symbol_analyze(Py68Allocator *allocator,
     return PY68_STATUS_OK;
 }
 
-Py68SymbolKind py68_symbol_classify(const Py68Source *source,
-                                    const Py68FunctionSymbols *function,
-                                    const Py68SymbolAnalysis *analysis,
-                                    Py68U32 offset, Py68U16 length,
-                                    const char *const *builtins,
-                                    Py68U16 builtin_count)
+Py68Status py68_symbol_classify(Py68Allocator *allocator,
+                                const Py68Source *source,
+                                const Py68FunctionSymbols *function,
+                                const Py68SymbolAnalysis *analysis,
+                                Py68U32 offset, Py68U16 length,
+                                const char *const *builtins,
+                                Py68U16 builtin_count,
+                                Py68SymbolKind *kind_out)
 {
     Py68U16 index;
+    Py68U8 *canonical_name = NULL;
+    Py68U32 canonical_length = 0;
+    Py68SymbolKind result = PY68_SYMBOL_UNDEFINED;
+    Py68Status status;
+    if (kind_out == NULL) return PY68_STATUS_INTERNAL_ERROR;
+    status = py68_symbol_normalize(allocator, source, offset, length,
+                                   &canonical_name, &canonical_length);
+    if (status != PY68_STATUS_OK) return status;
     if (function != NULL &&
-        (py68_find_symbol(source, function->parameters,
-                          function->parameter_count, offset, length, &index) ||
-         py68_find_symbol(source, function->locals, function->local_count,
-                          offset, length, &index))) {
-        return PY68_SYMBOL_LOCAL;
+        (py68_find_symbol_key(function->parameters,
+                              function->parameter_count, canonical_name,
+                              canonical_length, &index) ||
+         py68_find_symbol_key(function->locals, function->local_count,
+                              canonical_name, canonical_length, &index))) {
+        result = PY68_SYMBOL_LOCAL;
+        goto cleanup;
     }
     if (analysis != NULL &&
-        py68_find_symbol(source, analysis->globals, analysis->global_count,
-                         offset, length, &index)) {
-        return PY68_SYMBOL_GLOBAL;
+        py68_find_symbol_key(analysis->globals, analysis->global_count,
+                             canonical_name, canonical_length, &index)) {
+        result = PY68_SYMBOL_GLOBAL;
+        goto cleanup;
     }
     for (index = 0; index < builtin_count; ++index) {
         Py68U16 builtin_length = 0;
         while (builtins[index][builtin_length] != '\0') ++builtin_length;
-        if (builtin_length == length &&
-            memcmp(source->data + offset, builtins[index], length) == 0) {
-            return PY68_SYMBOL_BUILTIN;
+        if (builtin_length == canonical_length &&
+            memcmp(canonical_name, builtins[index], canonical_length) == 0) {
+            result = PY68_SYMBOL_BUILTIN;
+            goto cleanup;
         }
     }
-    return PY68_SYMBOL_UNDEFINED;
+cleanup:
+    py68_free(allocator, PY68_MEM_TEMP, canonical_name, canonical_length + 1);
+    *kind_out = result;
+    return PY68_STATUS_OK;
 }
 
 int py68_symbol_is_unbound(Py68U16 slot, Py68U16 parameter_count)
@@ -785,30 +874,45 @@ int py68_symbol_is_unbound(Py68U16 slot, Py68U16 parameter_count)
     return slot >= parameter_count;
 }
 
-int py68_symbol_lookup_local(const Py68Source *source,
-                             const Py68FunctionSymbols *function,
-                             Py68U32 offset, Py68U16 length,
-                             Py68U16 *slot_out)
+Py68Status py68_symbol_lookup_local(const Py68Source *source,
+                                    const Py68FunctionSymbols *function,
+                                    Py68U32 offset, Py68U16 length,
+                                    int *found_out, Py68U16 *slot_out)
 {
     Py68U16 index;
-    if (function == NULL) return 0;
-    if (py68_find_symbol(source, function->parameters,
-                         function->parameter_count, offset, length,
-                         &index)) {
+    Py68U8 *canonical_name = NULL;
+    Py68U32 canonical_length = 0;
+    int found = 0;
+    Py68Status status;
+    if (found_out == NULL || slot_out == NULL)
+        return PY68_STATUS_INTERNAL_ERROR;
+    *found_out = 0;
+    if (function == NULL) return PY68_STATUS_OK;
+    if (function->allocator == NULL) return PY68_STATUS_INTERNAL_ERROR;
+    status = py68_symbol_normalize(function->allocator, source, offset, length,
+                                   &canonical_name, &canonical_length);
+    if (status != PY68_STATUS_OK) return status;
+    if (py68_find_symbol_key(function->parameters, function->parameter_count,
+                             canonical_name, canonical_length, &index)) {
         *slot_out = function->parameters[index].slot;
-        return 1;
-    }
-    if (py68_find_symbol(source, function->locals, function->local_count,
-                         offset, length, &index)) {
+        found = 1;
+    } else if (py68_find_symbol_key(function->locals, function->local_count,
+                                    canonical_name, canonical_length,
+                                    &index)) {
         *slot_out = function->locals[index].slot;
-        return 1;
+        found = 1;
     }
-    return 0;
+    py68_free(function->allocator, PY68_MEM_TEMP, canonical_name,
+              canonical_length + 1);
+    *found_out = found;
+    return PY68_STATUS_OK;
 }
 
-void py68_symbol_scope_initialize(Py68FunctionSymbols *scope,
+void py68_symbol_scope_initialize(Py68Allocator *allocator,
+                                 Py68FunctionSymbols *scope,
                                  Py68AstNode *node)
 {
+    scope->allocator = allocator;
     scope->function = node;
     scope->parameters = NULL;
     scope->parameter_count = 0;
@@ -821,26 +925,45 @@ void py68_symbol_scope_initialize(Py68FunctionSymbols *scope,
 void py68_symbol_scope_destroy(Py68Allocator *allocator,
                                Py68FunctionSymbols *scope)
 {
+    Py68U16 index;
+    for (index = 0; index < scope->parameter_count; ++index)
+        py68_free(allocator, PY68_MEM_TEMP,
+                  scope->parameters[index].canonical_name,
+                  scope->parameters[index].canonical_length + 1);
+    for (index = 0; index < scope->local_count; ++index)
+        py68_free(allocator, PY68_MEM_TEMP,
+                  scope->locals[index].canonical_name,
+                  scope->locals[index].canonical_length + 1);
     py68_free(allocator, PY68_MEM_SYMBOL, scope->parameters,
               (Py68U32)scope->parameter_capacity * (Py68U32)sizeof(Py68Symbol));
     py68_free(allocator, PY68_MEM_SYMBOL, scope->locals,
               (Py68U32)scope->local_capacity * (Py68U32)sizeof(Py68Symbol));
-    py68_symbol_scope_initialize(scope, scope->function);
+    py68_symbol_scope_initialize(allocator, scope, scope->function);
 }
 
 Py68Status py68_symbol_scope_add_parameter(Py68Allocator *allocator,
                                           Py68FunctionSymbols *scope,
+                                          const Py68Source *source,
                                           Py68U32 offset, Py68U16 length)
 {
     Py68Symbol symbol;
+    Py68Status status;
     if (scope->local_count != 0) return PY68_STATUS_INTERNAL_ERROR;
     if (scope->parameter_count == 65535U) return PY68_STATUS_MEMORY_ERROR;
+    status = py68_symbol_normalize(allocator, source, offset, length,
+                                   &symbol.canonical_name,
+                                   &symbol.canonical_length);
+    if (status != PY68_STATUS_OK) return status;
     symbol.offset = offset;
     symbol.length = length;
     symbol.slot = scope->parameter_count;
-    return py68_add_symbol(allocator, &scope->parameters,
-                           &scope->parameter_count,
-                           &scope->parameter_capacity, symbol);
+    status = py68_add_symbol(allocator, &scope->parameters,
+                             &scope->parameter_count,
+                             &scope->parameter_capacity, symbol);
+    if (status != PY68_STATUS_OK)
+        py68_free(allocator, PY68_MEM_TEMP, symbol.canonical_name,
+                  symbol.canonical_length + 1);
+    return status;
 }
 
 Py68Status py68_symbol_scope_add_local(Py68Allocator *allocator,

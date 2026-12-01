@@ -5,6 +5,16 @@ abc
 aBc
 Hello World
 abc
+=== Unicode case ===
+STRASSE
+i̇
+strasse
+ος
+áς
+Ος
+Ος
+They'Re Here
+İ
 === search ===
 2
 2
@@ -14,6 +24,23 @@ True
 True
 4
 -1
+=== Unicode search ===
+1
+3
+1
+2
+3
+2
+4
+True
+True
+-1
+-1
+0
+False
+False
+2
+4
 === trim ===
 hello
 hello
@@ -42,6 +69,19 @@ cat...
 -0042
 A   B
 5
+=== Unicode replacement and padding ===
+-é-🙂-
+-é-🙂
+xax
+🙂é🙂🙂
+--éa-
+🙂éé
+🙂🙂é
+-00é
+é
+é   X
+🙂   X
+é  X
 === translate ===
 ABC
 === classifiers ===
@@ -59,9 +99,20 @@ True
 True
 True
 False
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
 === builtins ===
 65
 A
+Ā
 'A\nB'
 'A'
 0042

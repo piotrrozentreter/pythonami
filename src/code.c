@@ -1,6 +1,7 @@
 /* 2026 by Piotr Rozentreter (Rozsoft) */
 
 #include "py68k_code.h"
+#include "py68k_unicode.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -177,6 +178,34 @@ Py68Status py68_code_add_name(Py68Allocator *allocator, Py68Code *code,
                    ? code->interned + (offset & ~PY68_NAME_INTERNED)
                    : (code->source_data != NULL ? code->source_data + offset
                                                 : NULL);
+    if ((offset & PY68_NAME_INTERNED) == 0 && incoming != NULL) {
+        Py68U16 byte_index;
+        int non_ascii = 0;
+        for (byte_index = 0; byte_index < length; ++byte_index) {
+            if (incoming[byte_index] >= 0x80) {
+                non_ascii = 1;
+                break;
+            }
+        }
+        if (non_ascii) {
+            Py68U8 *normalized = NULL;
+            Py68U32 normalized_length = 0;
+            Py68Status status = py68_unicode_nfkc_normalize(
+                allocator, incoming, length, &normalized, &normalized_length);
+            if (status != PY68_STATUS_OK) return status;
+            if (normalized_length > 65535UL) {
+                py68_free(allocator, PY68_MEM_TEMP, normalized,
+                          normalized_length + 1);
+                return PY68_STATUS_MEMORY_ERROR;
+            }
+            status = py68_code_add_interned_name(
+                allocator, code, (const char *)normalized,
+                (Py68U16)normalized_length, index_out);
+            py68_free(allocator, PY68_MEM_TEMP, normalized,
+                      normalized_length + 1);
+            return status;
+        }
+    }
     for (index = 0; index < code->name_count; ++index) {
         if (code->name_lengths[index] == length) {
             if (code->name_offsets[index] == offset) {
@@ -244,4 +273,25 @@ Py68Status py68_code_add_interned_name(Py68Allocator *allocator, Py68Code *code,
     code->interned_length += length;
     return py68_code_add_name(allocator, code, PY68_NAME_INTERNED | offset,
                               length, index_out);
+}
+
+Py68Status py68_code_add_identifier_constant(Py68Allocator *allocator,
+                                             Py68Code *code,
+                                             Py68U32 source_offset,
+                                             Py68U16 source_length,
+                                             Py68U16 *index_out)
+{
+    Py68U16 name_index;
+    Py68Status status;
+    Py68Constant constant;
+
+    status = py68_code_add_name(allocator, code, source_offset, source_length,
+                                &name_index);
+    if (status != PY68_STATUS_OK) return status;
+    constant.kind = PY68_CONSTANT_STRING;
+    constant.flags = PY68_CONSTANT_FLAG_IDENTIFIER;
+    constant.integer = 0;
+    constant.offset = name_index;
+    constant.length = code->name_lengths[name_index];
+    return py68_code_add_constant(allocator, code, constant, index_out);
 }

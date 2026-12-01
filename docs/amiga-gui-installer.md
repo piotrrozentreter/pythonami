@@ -45,12 +45,14 @@ Requires `lha` on PATH and write access to the chosen HD drawer.
 ## Runtime package shell scripts
 
 The separate AmigaDOS scripts in `scripts/Install` and `scripts/Uninstall`
-install the `pythonami` executable and the `lib/`, `ext/`, and `examples/`
-drawers under `SYS:Python68k`, then configure the current-session Assign and
-command Path. `Uninstall` removes the executable and those three drawers,
-then clears the current-session entries. The `Uninstall` script itself and any
-other files in `SYS:Python68k` are left untouched. It does not edit
-`S:User-Startup`; remove any persistent Assign/Path lines there manually.
+install the `pythonami` executable, the optional `pythonami-unicode` executable
+when present in the package, and the `lib/`, `ext/`, and `examples/` drawers
+under `SYS:Python68k`, then configure the current-session Assign and command
+Path. Build the Unicode executable with `make amiga-unicode` and include it at
+the package root to install it. `Uninstall` removes both executables and those
+three drawers, then clears the current-session entries. The `Uninstall` script
+itself and any other files in `SYS:Python68k` are left untouched. It does not
+edit `S:User-Startup`; remove any persistent Assign/Path lines there manually.
 
 ## Related HAS docs
 

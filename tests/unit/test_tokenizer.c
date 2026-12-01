@@ -67,6 +67,71 @@ int main(void)
     passed &= check(tokens.items[7].location.length == 4,
                     "integer token span is tracked");
     py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(tokenize(&allocator,
+        "if\nif\317\200 = 1\n\317\200" "2 = cafe\314\201\n",
+        &tokens, &error),
+        "Unicode XID names tokenize while ASCII keywords remain exact");
+    passed &= check(tokens.count == 11 &&
+                    tokens.items[0].kind == PY68_TOKEN_IF &&
+                    tokens.items[2].kind == PY68_TOKEN_NAME &&
+                    tokens.items[2].location.length == 4 &&
+                    tokens.items[6].kind == PY68_TOKEN_NAME &&
+                    tokens.items[6].location.length == 3 &&
+                    tokens.items[8].kind == PY68_TOKEN_NAME &&
+                    tokens.items[8].location.length == 6,
+                    "Unicode identifiers preserve UTF-8 byte spans");
+    py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(tokenize(&allocator, "\357\275\211\357\275\206 = 1\n",
+                             &tokens, &error),
+                    "fullwidth keyword spelling tokenizes as a name");
+    passed &= check(tokens.items[0].kind == PY68_TOKEN_NAME &&
+                    tokens.items[0].location.length == 6,
+                    "fullwidth if is not reclassified as an ASCII keyword");
+    py68_token_array_destroy(&allocator, &tokens);
+
+    passed &= check(tokenize(&allocator, "\360\220\220\200name = 1\n",
+                             &tokens, &error),
+                    "supplementary-plane XID_Start is decoded");
+    passed &= check(tokens.items[0].kind == PY68_TOKEN_NAME &&
+                    tokens.items[0].location.length == 8,
+                    "four-byte identifier code point preserves byte length");
+    py68_token_array_destroy(&allocator, &tokens);
+
+    passed &= check(!tokenize(&allocator, "\314\201name = 1\n",
+                              &tokens, &error),
+                    "XID_Continue-only combining mark cannot start a name");
+    passed &= check(error.kind == PY68_ERROR_TOKEN,
+                    "invalid Unicode identifier start is a token error");
+    py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(!tokenize(&allocator, "\331\241name = 1\n",
+                              &tokens, &error),
+                    "Unicode decimal digits cannot start a name");
+    py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(!tokenize(&allocator, "\300name = 1\n", &tokens, &error),
+                    "malformed UTF-8 is rejected");
+    py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(!tokenize(&allocator, "\355\240\200name = 1\n",
+                              &tokens, &error),
+                    "UTF-8 surrogate encoding is rejected");
+    py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(!tokenize(&allocator, "\364\220\200\200name = 1\n",
+                              &tokens, &error),
+                    "UTF-8 code points above Unicode range are rejected");
+    py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(!tokenize(&allocator, "\342\202", &tokens, &error),
+                    "truncated UTF-8 is rejected");
+    py68_token_array_destroy(&allocator, &tokens);
+    passed &= check(!tokenize(&allocator, "\302\240name = 1\n",
+                              &tokens, &error),
+                    "Unicode whitespace is not treated as source whitespace");
+    py68_token_array_destroy(&allocator, &tokens);
+
+    passed &= check(tokenize(&allocator, "value = '\\u00e9\\U0001F642'\n",
+                             &tokens, &error),
+                    "Unicode escape literals tokenize");
+    passed &= check(tokens.items[2].kind == PY68_TOKEN_STRING,
+                    "Unicode escape token is a string");
+    py68_token_array_destroy(&allocator, &tokens);
 
     passed &= check(!tokenize(&allocator, "\tvalue = 1\n", &tokens, &error),
                     "leading tabs are rejected");

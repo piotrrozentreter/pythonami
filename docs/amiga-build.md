@@ -1,8 +1,10 @@
 # Amiga Build
 
 ```text
-make amiga                 # release Hunk → ./pythonami
-make amiga MODE=debug      # → ./pythonami-debug
+make amiga                 # slim release Hunk → ./pythonami
+make amiga MODE=debug      # slim → ./pythonami-debug
+make amiga-unicode         # full-Unicode release → ./pythonami-unicode
+make amiga-unicode MODE=debug  # → ./pythonami-unicode-debug
 ```
 
 Defaults (override as needed):
@@ -19,6 +21,19 @@ make amiga VBCC=/home/piotr/local/vbcc NDK=/run/media/piotr/BACKUP/Rozen/Program
 ```
 
 `Makefile.amiga` uses vbcc through `vc`, targets `+aos68k`, and passes `-cpu=68000 -fpu=0`. Release and debug both keep `-use-framepointer -no-delayed-popping` to avoid 68000 stack-layout failures. The Amiga build uses the vbcc-native target tree for the C runtime, `startup.o`, and `vc.lib`. NDK 3.2 `Include_H` supplies Amiga system headers; its `lib/amiga.lib` is not mixed into the vbcc link. Emulator and real-hardware execution remain owner-verified.
+
+## Slim vs full-Unicode profiles (D-0054)
+
+- **Slim (default):** no `-DPY68K_UNICODE`, does not link `src/unicode_data.c`.
+  Keeps UTF-8 code-point `str` primitives; identifiers and table-backed string
+  methods stay ASCII. Measured release Hunk size on this branch: about
+  **215 KiB**.
+- **Full Unicode:** `-DPY68K_UNICODE=1` plus `src/unicode_data.c` (Unicode 16
+  property/case/NFKC tables). Matches the host Unicode contract. Measured
+  release Hunk size on this branch: about **688 KiB** (~473 KiB table delta).
+  Prefer this binary when scripts need non-ASCII identifiers or Unicode
+  case/classifier/whitespace behavior.
+- Host builds are always full-Unicode.
 
 `src/main.c` defines `long __stack = 65536L;` under `#ifdef PY68K_AMIGA`; vbcc's `+aos68k` `startup.o` reads this SAS/C-style global to size the process stack instead of inheriting the launching Shell/Workbench default (see D-0029). Nested `import` chains (a module importing another module) recurse through the tokenizer/parser/compiler/VM on the C stack, so raise this value if a future script needs deeper import or expression nesting than `examples/test_random.py`.
 

@@ -27,3 +27,18 @@ print(int("0"))
 print(str(0))
 print(str(True))
 print(str(False))
+
+print("=== Unicode core ===")
+unicode_text = "\u00e9\U0001F642x"
+print(len(unicode_text))
+print(unicode_text[0])
+print(unicode_text[1])
+print(unicode_text[-1])
+print(unicode_text[1:2])
+print(ord(unicode_text[1]))
+print(chr(0x1f642))
+for character in unicode_text:
+    print(character)
+first, second, third = unicode_text
+print(first + second + third)
+print(list(unicode_text))
