@@ -2,8 +2,8 @@
 ; Run from an AmigaDOS Shell:
 ;   execute Uninstall
 ;
-; Removes SYS:Python68k/pythonami and the complete lib/, ext/, and examples/
-; drawers installed by Install. Other files in SYS:Python68k are left untouched.
+; Removes SYS:Python68k/pythonami, pythonami-unicode, and the complete lib/,
+; ext/, and examples/ drawers. Other files in SYS:Python68k are left untouched.
 
 echo "pythonami Uninstall"
 echo "-------------------"
@@ -13,7 +13,7 @@ IF NOT EXISTS SYS:Python68k
   QUIT 20
 ENDIF
 
-Ask "Remove pythonami and its SYS:Python68k/lib, ext, and examples drawers? (Y/N)"
+Ask "Remove pythonami, pythonami-unicode, and the SYS:Python68k lib, ext, and examples drawers? (Y/N)"
 IF NOT WARN
   echo "Uninstall cancelled."
   QUIT 20
@@ -28,6 +28,15 @@ IF EXISTS SYS:Python68k/pythonami
   Delete SYS:Python68k/pythonami
   IF ERROR
     echo "Error: could not delete SYS:Python68k/pythonami."
+    QUIT 20
+  ENDIF
+ENDIF
+
+IF EXISTS SYS:Python68k/pythonami-unicode
+  echo "Deleting SYS:Python68k/pythonami-unicode"
+  Delete SYS:Python68k/pythonami-unicode
+  IF ERROR
+    echo "Error: could not delete SYS:Python68k/pythonami-unicode."
     QUIT 20
   ENDIF
 ENDIF

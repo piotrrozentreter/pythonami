@@ -5,6 +5,7 @@
 ;
 ; Installs:
 ;   SYS:Python68k/pythonami   — Hunk executable
+;   SYS:Python68k/pythonami-unicode - full-Unicode executable, if present
 ;   SYS:Python68k/lib/        — stdlib (.py modules)
 ;   SYS:Python68k/ext/        - Amiga Python Extensions
 ;   SYS:Python68k/examples/   - Examples
@@ -41,6 +42,18 @@ IF WARN
   echo "Error: could not copy pythonami to SYS:Python68k."
   QUIT 20
 ENDIF
+
+IF EXISTS pythonami-unicode
+  echo "Copying pythonami-unicode -> SYS:Python68k/"
+  copy pythonami-unicode SYS:Python68k/
+  IF WARN
+    echo "Error: could not copy pythonami-unicode to SYS:Python68k."
+    QUIT 20
+  ENDIF
+ELSE
+  echo "pythonami-unicode not found; skipping optional Unicode executable."
+ENDIF
+
 copy Uninstall SYS:Python68k/
 IF WARN
   echo "Error: could not copy Uninstall to SYS:Python68k."
