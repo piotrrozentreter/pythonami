@@ -51,6 +51,10 @@ def main():
 
     mappings = {name: [] for name, _ in CASE_MAPPINGS}
     mapping_values = {name: [] for name, _ in CASE_MAPPINGS}
+    nfkd_mappings = []
+    nfkd_values = []
+    combining_classes = []
+    compositions = []
     ranges = []
     range_start = 0
     previous_properties = 0
@@ -92,6 +96,27 @@ def main():
             mappings[name].append((codepoint, offset, len(values)))
             mapping_values[name].extend(values)
 
+        decomposed = unicodedata.normalize("NFKD", character)
+        if decomposed != character:
+            offset = len(nfkd_values)
+            values = [ord(item) for item in decomposed]
+            nfkd_mappings.append((codepoint, offset, len(values)))
+            nfkd_values.extend(values)
+
+        combining = unicodedata.combining(character)
+        if combining:
+            combining_classes.append((codepoint, combining))
+
+        raw_decomposition = unicodedata.decomposition(character)
+        if raw_decomposition and not raw_decomposition.startswith("<"):
+            pieces = raw_decomposition.split()
+            if len(pieces) == 2:
+                first, second = (int(piece, 16) for piece in pieces)
+                if unicodedata.normalize(
+                    "NFC", chr(first) + chr(second)
+                ) == character:
+                    compositions.append((first, second, codepoint))
+
     if previous_properties:
         ranges.append((range_start, codepoint_limit - 1, previous_properties))
 
@@ -115,6 +140,17 @@ def main():
         "    Py68U32 offset;",
         "    Py68U8 length;",
         "} Py68UnicodeMapping;",
+        "",
+        "typedef struct Py68UnicodeCombiningClass {",
+        "    Py68U32 codepoint;",
+        "    Py68U8 value;",
+        "} Py68UnicodeCombiningClass;",
+        "",
+        "typedef struct Py68UnicodeComposition {",
+        "    Py68U32 first;",
+        "    Py68U32 second;",
+        "    Py68U32 composite;",
+        "} Py68UnicodeComposition;",
         "",
         "#define PY68_UNICODE_UPPER      0x0001",
         "#define PY68_UNICODE_LOWER      0x0002",
@@ -142,6 +178,56 @@ def main():
     lines.append(
         "#define PY68_UNICODE_RANGE_COUNT "
         "(sizeof(py68_unicode_ranges) / sizeof(py68_unicode_ranges[0]))"
+    )
+    lines.append("")
+
+    emit_array(
+        lines,
+        "py68_unicode_nfkd_mappings",
+        "Py68UnicodeMapping",
+        nfkd_mappings,
+        lambda row: "{ 0x%06lxUL, %luUL, %u }"
+        % (row[0], row[1], row[2]),
+    )
+    lines.append(
+        "#define PY68_UNICODE_NFKD_MAPPING_COUNT "
+        "(sizeof(py68_unicode_nfkd_mappings) / "
+        "sizeof(py68_unicode_nfkd_mappings[0]))"
+    )
+    lines.append("")
+    emit_array(
+        lines,
+        "py68_unicode_nfkd_values",
+        "Py68U32",
+        nfkd_values,
+        lambda value: "0x%06lxUL" % value,
+    )
+    emit_array(
+        lines,
+        "py68_unicode_combining_classes",
+        "Py68UnicodeCombiningClass",
+        combining_classes,
+        lambda row: "{ 0x%06lxUL, %u }" % (row[0], row[1]),
+    )
+    lines.append(
+        "#define PY68_UNICODE_COMBINING_CLASS_COUNT "
+        "(sizeof(py68_unicode_combining_classes) / "
+        "sizeof(py68_unicode_combining_classes[0]))"
+    )
+    lines.append("")
+    compositions.sort()
+    emit_array(
+        lines,
+        "py68_unicode_compositions",
+        "Py68UnicodeComposition",
+        compositions,
+        lambda row: "{ 0x%06lxUL, 0x%06lxUL, 0x%06lxUL }"
+        % (row[0], row[1], row[2]),
+    )
+    lines.append(
+        "#define PY68_UNICODE_COMPOSITION_COUNT "
+        "(sizeof(py68_unicode_compositions) / "
+        "sizeof(py68_unicode_compositions[0]))"
     )
     lines.append("")
 

@@ -20,9 +20,12 @@ typedef struct Py68Symbol {
     Py68U32 offset;
     Py68U16 length;
     Py68U16 slot;
+    Py68U8 *canonical_name;
+    Py68U32 canonical_length;
 } Py68Symbol;
 
 typedef struct Py68FunctionSymbols {
+    Py68Allocator *allocator; /* borrowed for canonical-name comparisons */
     Py68AstNode *function;
     Py68Symbol *parameters;
     Py68U16 parameter_count;
@@ -49,17 +52,19 @@ Py68Status py68_symbol_analyze(Py68Allocator *allocator,
                                Py68AstNode *module,
                                Py68SymbolAnalysis *analysis,
                                Py68Error *error);
-Py68SymbolKind py68_symbol_classify(const Py68Source *source,
-                                    const Py68FunctionSymbols *function,
-                                    const Py68SymbolAnalysis *analysis,
-                                    Py68U32 offset, Py68U16 length,
-                                    const char *const *builtins,
-                                    Py68U16 builtin_count);
+Py68Status py68_symbol_classify(Py68Allocator *allocator,
+                                const Py68Source *source,
+                                const Py68FunctionSymbols *function,
+                                const Py68SymbolAnalysis *analysis,
+                                Py68U32 offset, Py68U16 length,
+                                const char *const *builtins,
+                                Py68U16 builtin_count,
+                                Py68SymbolKind *kind_out);
 int py68_symbol_is_unbound(Py68U16 slot, Py68U16 parameter_count);
-int py68_symbol_lookup_local(const Py68Source *source,
-                             const Py68FunctionSymbols *function,
-                             Py68U32 offset, Py68U16 length,
-                             Py68U16 *slot_out);
+Py68Status py68_symbol_lookup_local(const Py68Source *source,
+                                    const Py68FunctionSymbols *function,
+                                    Py68U32 offset, Py68U16 length,
+                                    int *found_out, Py68U16 *slot_out);
 const Py68FunctionSymbols *py68_symbol_find_function(
     const Py68SymbolAnalysis *analysis, const Py68AstNode *function_def);
 
@@ -69,12 +74,14 @@ const Py68FunctionSymbols *py68_symbol_find_function(
    before the first local so slots stay contiguous. A zero-length name can
    never match a source identifier, which is how the hidden iterator argument
    stays unreachable from script code. */
-void py68_symbol_scope_initialize(Py68FunctionSymbols *scope,
+void py68_symbol_scope_initialize(Py68Allocator *allocator,
+                                  Py68FunctionSymbols *scope,
                                   Py68AstNode *node);
 void py68_symbol_scope_destroy(Py68Allocator *allocator,
                                Py68FunctionSymbols *scope);
 Py68Status py68_symbol_scope_add_parameter(Py68Allocator *allocator,
                                            Py68FunctionSymbols *scope,
+                                           const Py68Source *source,
                                            Py68U32 offset, Py68U16 length);
 Py68Status py68_symbol_scope_add_local(Py68Allocator *allocator,
                                        const Py68Source *source,

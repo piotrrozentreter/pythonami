@@ -26,6 +26,8 @@ typedef struct Py68Constant {
     Py68U16 length;
 } Py68Constant;
 
+#define PY68_CONSTANT_FLAG_IDENTIFIER 0x8000
+
 typedef struct Py68Code {
     const Py68U8 *source_data;
     Py68U32 source_length;
@@ -89,6 +91,11 @@ Py68Status py68_code_add_name(Py68Allocator *allocator, Py68Code *code,
 Py68Status py68_code_add_interned_name(Py68Allocator *allocator, Py68Code *code,
                                        const char *bytes, Py68U16 length,
                                        Py68U16 *index_out);
+Py68Status py68_code_add_identifier_constant(Py68Allocator *allocator,
+                                             Py68Code *code,
+                                             Py68U32 source_offset,
+                                             Py68U16 source_length,
+                                             Py68U16 *index_out);
 const Py68U8 *py68_code_name_bytes(const Py68Code *code, Py68U16 index);
 
 #endif

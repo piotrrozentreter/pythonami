@@ -223,9 +223,11 @@ no scheduled release; treat scripts depending on them as unsupported until
 `language-reference.md` records otherwise:
 
 - Multiple inheritance, metaclasses, `super()`, descriptors/`property`, operator dunders.
-- Complete Unicode-aware string methods, identifiers, isolated surrogate code
-  points, and the `bytes`/`bytearray`/encoding APIs. Core code-point string
-  operations are implemented as of D-0051.
+- Unicode `translate`/`maketrans`, exact Unicode `repr`/`ascii` escaping, full
+  formatting, isolated surrogate code points, and `bytes`/`bytearray`/encoding.
+  Source identifiers already use Unicode XID rules and NFKC identity; selected
+  string trimming/splitting operations already use Unicode whitespace. Unicode
+  whitespace in source (including NBSP) remains rejected (D-0053).
 - Generator `send`/`throw`/`close()`, `yield from`, and `yield` as an expression.
 - Closures and nested `def` outside class methods (generator expressions snapshot enclosing locals
   instead of capturing them).

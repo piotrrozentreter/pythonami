@@ -34,6 +34,16 @@ Process coverage now includes repeated `os.system` launches with native exit-sta
   strings, `str`/`int` conversions, partial string-method behavior, text builtins
   (`repr`/`format`/`maketrans`, `all`/`any`, `sum`, …), and restricted
   f-strings (`!s`/`!r`/`!a`, `:04d`, `{{`/`}}`).
+- `tests/language/unicode/test_identifiers.py` and
+  `test_nfkc_identifiers.py` — Unicode 16 XID identifiers through
+  tokenization, compilation, and execution; NFKC collisions at module,
+  parameter, local, and attribute boundaries; exact ASCII keyword
+  tokenization, including fullwidth keyword-shaped identifiers.
+- `tests/language/unicode/test_unicode_string_boundaries.py` — Unicode
+  trimming, default split/rsplit (including `maxsplit=0`), and the complete
+  Python splitlines boundary set, compared with CPython. Unit tests cover
+  malformed UTF-8 and code-point custom-strip characters. The tokenizer still
+  rejects Unicode source whitespace, including NBSP.
 - `tests/language/test_advanced_suite.py` — single cross-cutting differential fixture combining the above.
 - `examples/test_features.py` sections 13–18 extend the incremental demo with the same advanced behaviors, and section 30 demonstrates generators: a `yield` countdown in `for`, `next`/`next(…, default)`, `iter(gen) is gen`, a generator expression drained by `list`, `sum` over a filtered genexp, and a genexp returned from a function.
 

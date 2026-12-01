@@ -2,6 +2,17 @@
 
 Python68K is a restricted Python-compatible language, not CPython. Language Levels 0.1–0.8 implement the documented subset in `docs/language-reference.md`. Level 0.8 adds user classes with single inheritance and catchable user exception subclasses; multiple inheritance, metaclasses, and descriptors remain unsupported. No CPython `.pyc` compatibility is claimed. Differential behavior against desktop Python is intended only for the documented subset (floor division, bool/int equality, true divide to float, exception kind names, sibling-module imports, comprehension target leakage matching `for` rather than Python 3 nested scopes, and fixed-count unpacking of list/tuple/string). Identity `is` matches Python for None and bool singletons and for distinct heap objects; all ints and floats with the same tagged payload are identical (D-0037), which is broader than CPython interned small ints. Unpacking does not support stars, nested targets, or dict/set/range sources (D-0038). Conditional expressions match Python precedence and right-associative else-chains; statement `if`/`while` conditions also accept an unparenthesized ternary (CPython requires parentheses there) (D-0040).
 
+Source identifiers use valid UTF-8 characters selected by the checked-in
+Unicode 16.0.0 XID_Start/XID_Continue properties. ASCII keywords are recognized
+only by exact ASCII spelling, before complete Unicode 16 NFKC normalization is
+used for identifier equality and compiled names. Thus a Unicode spelling that
+normalizes to a keyword remains an identifier, not a keyword. Original token
+spans and columns continue to count UTF-8 bytes. Unicode whitespace is not
+accepted in source code (including NBSP), but `strip`/`lstrip`/`rstrip`,
+default `split`/`rsplit`, and `splitlines` use Unicode code-point boundaries
+and reject malformed UTF-8 explicitly (D-0053). This does not add
+`bytes`/`bytearray`/encoding or Unicode whitespace to the source grammar.
+
 Generators follow CPython for lazy production, `for`/`iter`/`next`, `StopIteration`, one-shot exhaustion, and `ValueError` when a running generator is resumed again, but they are deliberately narrower (D-0045): `yield` is a statement rather than an expression, a `return` value inside a generator is discarded instead of becoming `StopIteration.value`, there is no `send`/`throw`/`close()`/`yield from`, dropping the last reference to an unfinished generator frees it without running its `finally` blocks, and generators have no `str`/`print` form. Generator expressions snapshot the free variables of an enclosing function when the generator is created, so later rebinding is not observed, and their loop targets do not bind in the enclosing scope even though comprehension targets do (D-0046). Only `list`, `tuple`, `set`, `sorted`, `sum`, `all`, and `any` consume a generator argument; `min`, `max`, `len`, and `in` raise `TypeError` for one (D-0047).
 
 Import compatibility is limited to single-level `.py` modules. The importing

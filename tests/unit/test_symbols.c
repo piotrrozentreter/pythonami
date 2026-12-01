@@ -55,6 +55,8 @@ int main(void)
         "        x += item\n"
         "    return x\n";
     const char *duplicate = "def bad(value, value):\n    pass\n";
+    const char *duplicate_nfkc =
+        "def bad(K, \342\204\252):\n    pass\n";
     const char *nested = "def outer():\n    def inner():\n        pass\n";
     const char *builtins[] = { "print", "range" };
     Py68Allocator allocator;
@@ -67,6 +69,7 @@ int main(void)
     Py68FunctionSymbols *function;
     Py68AstNode *print_expression;
     Py68AstNode *print_name;
+    Py68SymbolKind classification;
     int passed = 1;
 
     py68_allocator_initialize(&allocator);
@@ -96,12 +99,25 @@ int main(void)
     print_expression = function->function->as.function_def.body.items[0]
                        ->as.expression_statement.value;
     print_name = print_expression->as.call.callee;
-    passed &= check(py68_symbol_classify(&source, function,
-                                         &analysis,
-                                         print_name->as.name.offset,
-                                         print_name->as.name.length,
-                                         builtins, 2) == PY68_SYMBOL_BUILTIN,
+    passed &= check(py68_symbol_classify(
+                        &allocator, &source, function, &analysis,
+                        print_name->as.name.offset, print_name->as.name.length,
+                        builtins, 2, &classification) == PY68_STATUS_OK &&
+                    classification == PY68_SYMBOL_BUILTIN,
                     "unassigned print resolves to builtin");
+    py68_symbol_analysis_destroy(&allocator, &analysis);
+    py68_ast_arena_destroy(&arena);
+    py68_token_array_destroy(&allocator, &tokens);
+    py68_source_destroy(&allocator, &source);
+
+    py68_token_array_initialize(&tokens);
+    passed &= check(parse_source(&allocator, duplicate_nfkc, &source, &tokens,
+                                 &arena, &module, &error) == PY68_STATUS_OK,
+                    "NFKC-colliding parameter fixture parses");
+    passed &= check(py68_symbol_analyze(&allocator, &source, module,
+                                        &analysis, &error) ==
+                    PY68_STATUS_SOURCE_ERROR && error.active != 0,
+                    "NFKC-equivalent parameter names are rejected");
     py68_symbol_analysis_destroy(&allocator, &analysis);
     py68_ast_arena_destroy(&arena);
     py68_token_array_destroy(&allocator, &tokens);

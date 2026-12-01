@@ -110,9 +110,11 @@ including the Intuition/ASL tools and OS-cooperative graphics extension; see
 - Error reporting with frame traceback
 
 ### Not in 0.8.1
-Complete Unicode-aware string methods (including case mapping/classification,
-search indices, and identifiers), isolated surrogate code points,
-`bytes`/`bytearray`/encoding, multiple inheritance,
+Unicode identifiers are NFKC-normalized and selected trimming/splitting
+operations are Unicode-aware; remaining gaps include Unicode
+`translate`/`maketrans`, exact `repr`/`ascii` escaping, and full formatting.
+Unicode whitespace in source is rejected (including NBSP).
+Isolated surrogate code points, `bytes`/`bytearray`/encoding, multiple inheritance,
 metaclasses, `super()`, descriptors, operator dunders, generator `send` /
 `throw` / `close()` / `yield from`, closures, nested `def` outside methods,
 method-style `open()` / `file.read()` / keyword `encoding=` /

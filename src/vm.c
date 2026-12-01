@@ -719,6 +719,31 @@ static Py68Status py68_vm_run(Py68Runtime *runtime, Py68Code *code,
             if (current_code->constants[index].kind == PY68_CONSTANT_STRING) {
                 Py68String *string;
                 Py68Constant *constant = &current_code->constants[index];
+                if ((constant->flags & PY68_CONSTANT_FLAG_IDENTIFIER) != 0) {
+                    const Py68U8 *name_bytes;
+                    Py68U16 name_index = (Py68U16)constant->offset;
+                    if (constant->offset > 65535UL ||
+                        name_index >= current_code->name_count ||
+                        (name_bytes = py68_code_name_bytes(current_code,
+                                                           name_index)) == NULL) {
+                        py68_vm_error(runtime, PY68_ERROR_BYTECODE,
+                                      "identifier constant out of range");
+                        status = PY68_STATUS_RUNTIME_ERROR;
+                        ip = current_code->bytecode_length;
+                        break;
+                    }
+                    status = py68_string_new_copy(
+                        runtime, (const char *)name_bytes,
+                        current_code->name_lengths[name_index], &string);
+                    if (status != PY68_STATUS_OK) {
+                        ip = current_code->bytecode_length;
+                        break;
+                    }
+                    status = py68_vm_push(
+                        runtime, py68_value_from_object(&string->base));
+                    ip += 3;
+                    break;
+                }
                 if (current_code->source_data == NULL ||
                     constant->offset + constant->length > current_code->source_length) {
                     py68_vm_error(runtime, PY68_ERROR_BYTECODE, "string constant out of range");

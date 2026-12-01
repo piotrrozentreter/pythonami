@@ -16,6 +16,10 @@
 
 ### Added
 
+- **Unicode identifier normalization and string boundaries:** Unicode 16 NFKC
+  name identity with exact ASCII keyword tokenization, plus Unicode-aware
+  trimming, default splitting, and the complete Python splitlines boundary
+  set. Unicode whitespace in source remains rejected (including NBSP).
 - **Amiga OS custom-screen graphics plugin:** `ext/amiga_gfx/amiga_gfx.py68k`
   (OpenScreen / Workbench `open_window` / SetRGB4 / RastPort draw / blit /
   soft BOBs with optional background save/`bob_draw` restore /

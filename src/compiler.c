@@ -3,6 +3,7 @@
 #include "py68k_compiler.h"
 #include "py68k_symbol.h"
 #include "py68k_token.h"
+#include "py68k_unicode.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -136,7 +137,11 @@ static Py68Status py68_emit_load_name(Py68Allocator *allocator,
     Py68U16 slot;
     Py68U16 name_index;
     Py68Status status;
-    if (py68_symbol_lookup_local(source, function, offset, length, &slot)) {
+    int found;
+    status = py68_symbol_lookup_local(source, function, offset, length,
+                                      &found, &slot);
+    if (status != PY68_STATUS_OK) return status;
+    if (found) {
         return py68_emit_u16_op(allocator, code, OP_LOAD_LOCAL, slot);
     }
     status = py68_code_add_name(allocator, code, offset, length, &name_index);
@@ -153,7 +158,11 @@ static Py68Status py68_emit_store_name(Py68Allocator *allocator,
     Py68U16 slot;
     Py68U16 name_index;
     Py68Status status;
-    if (py68_symbol_lookup_local(source, function, offset, length, &slot)) {
+    int found;
+    status = py68_symbol_lookup_local(source, function, offset, length,
+                                      &found, &slot);
+    if (status != PY68_STATUS_OK) return status;
+    if (found) {
         return py68_emit_u16_op(allocator, code, OP_STORE_LOCAL, slot);
     }
     status = py68_code_add_name(allocator, code, offset, length, &name_index);
@@ -450,33 +459,80 @@ typedef struct Py68NameSet {
     Py68U16 count;
     Py68U16 capacity;
     int overflow;
+    Py68Status status;
+    Py68Allocator *allocator;
 } Py68NameSet;
 
-static void py68_name_set_initialize(Py68NameSet *set, Py68U16 capacity)
+static void py68_name_set_initialize(Py68NameSet *set, Py68U16 capacity,
+                                     Py68Allocator *allocator)
 {
     set->count = 0;
     set->capacity = capacity;
     set->overflow = 0;
+    set->status = PY68_STATUS_OK;
+    set->allocator = allocator;
 }
 
-static int py68_name_set_contains(const Py68Source *source,
-                                  const Py68NameSet *set, Py68U32 offset,
-                                  Py68U16 length)
+static Py68Status py68_name_set_contains(const Py68Source *source,
+                                         const Py68NameSet *set,
+                                         Py68U32 offset, Py68U16 length,
+                                         int *contains_out)
 {
     Py68U16 index;
+    Py68U8 *canonical_name = NULL;
+    Py68U32 canonical_length = 0;
+    Py68Status status;
+    *contains_out = 0;
     for (index = 0; index < set->count; ++index) {
         if (set->lengths[index] == length &&
             memcmp(source->data + set->offsets[index], source->data + offset,
-                   length) == 0)
-            return 1;
+                   length) == 0) {
+            *contains_out = 1;
+            return PY68_STATUS_OK;
+        }
     }
-    return 0;
+    status = py68_unicode_nfkc_normalize(
+        set->allocator, source->data + offset, length, &canonical_name,
+        &canonical_length);
+    if (status != PY68_STATUS_OK) return status;
+    for (index = 0; index < set->count; ++index) {
+        Py68U8 *candidate = NULL;
+        Py68U32 candidate_length = 0;
+        status = py68_unicode_nfkc_normalize(
+            set->allocator, source->data + set->offsets[index],
+            set->lengths[index], &candidate, &candidate_length);
+        if (status != PY68_STATUS_OK) {
+            py68_free(set->allocator, PY68_MEM_TEMP, canonical_name,
+                      canonical_length + 1);
+            return status;
+        }
+        if (candidate_length == canonical_length &&
+            memcmp(candidate, canonical_name, canonical_length) == 0) {
+            *contains_out = 1;
+            py68_free(set->allocator, PY68_MEM_TEMP, candidate,
+                      candidate_length + 1);
+            break;
+        }
+        py68_free(set->allocator, PY68_MEM_TEMP, candidate,
+                  candidate_length + 1);
+    }
+    py68_free(set->allocator, PY68_MEM_TEMP, canonical_name,
+              canonical_length + 1);
+    return PY68_STATUS_OK;
 }
 
 static void py68_name_set_add(const Py68Source *source, Py68NameSet *set,
                               Py68U32 offset, Py68U16 length)
 {
-    if (py68_name_set_contains(source, set, offset, length)) return;
+    int contains;
+    Py68Status status;
+    if (set->status != PY68_STATUS_OK) return;
+    status = py68_name_set_contains(source, set, offset, length, &contains);
+    if (status != PY68_STATUS_OK) {
+        set->status = status;
+        return;
+    }
+    if (contains) return;
     if (set->count == set->capacity) { set->overflow = 1; return; }
     set->offsets[set->count] = offset;
     set->lengths[set->count] = length;
@@ -490,7 +546,7 @@ static void py68_collect_bound_names(const Py68Source *source,
                                      Py68AstNode *node, Py68NameSet *bound)
 {
     Py68U16 index;
-    if (node == NULL) return;
+    if (node == NULL || bound->status != PY68_STATUS_OK) return;
     switch ((Py68AstKind)node->kind) {
     case PY68_AST_UNARY:
         py68_collect_bound_names(source, node->as.unary.operand, bound);
@@ -584,19 +640,35 @@ static void py68_collect_bound_names(const Py68Source *source,
 static void py68_collect_free_names(const Py68Source *source,
                                     const Py68FunctionSymbols *function,
                                     Py68AstNode *node,
-                                    const Py68NameSet *bound,
+                                    Py68NameSet *bound,
                                     Py68NameSet *free_names)
 {
     Py68U16 index;
-    if (node == NULL) return;
+    if (node == NULL || bound->status != PY68_STATUS_OK ||
+        free_names->status != PY68_STATUS_OK)
+        return;
     switch ((Py68AstKind)node->kind) {
     case PY68_AST_NAME: {
         Py68U16 slot;
-        if (py68_name_set_contains(source, bound, node->as.name.offset,
-                                   node->as.name.length))
+        int is_bound;
+        int is_local;
+        Py68Status status = py68_name_set_contains(
+            source, bound, node->as.name.offset, node->as.name.length,
+            &is_bound);
+        if (status != PY68_STATUS_OK) {
+            bound->status = status;
             break;
-        if (py68_symbol_lookup_local(source, function, node->as.name.offset,
-                                     node->as.name.length, &slot))
+        }
+        if (is_bound)
+            break;
+        status = py68_symbol_lookup_local(
+            source, function, node->as.name.offset, node->as.name.length,
+            &is_local, &slot);
+        if (status != PY68_STATUS_OK) {
+            free_names->status = status;
+            break;
+        }
+        if (is_local)
             py68_name_set_add(source, free_names, node->as.name.offset,
                               node->as.name.length);
         break;
@@ -734,14 +806,15 @@ static Py68Status py68_compile_generator_exp(Py68Allocator *allocator,
                            "generator expression is missing a for clause");
         return PY68_STATUS_SOURCE_ERROR;
     }
-    py68_name_set_initialize(&bound, PY68_GENEXP_MAX_BOUND);
+    py68_name_set_initialize(&bound, PY68_GENEXP_MAX_BOUND, allocator);
     py68_collect_bound_names(source, node, &bound);
+    if (bound.status != PY68_STATUS_OK) return bound.status;
     if (bound.overflow) {
         py68_compile_error(error, source, node->location,
                            "generator expression binds too many names");
         return PY68_STATUS_SOURCE_ERROR;
     }
-    py68_name_set_initialize(&free_names, PY68_GENEXP_MAX_FREE);
+    py68_name_set_initialize(&free_names, PY68_GENEXP_MAX_FREE, allocator);
     if (function != NULL) {
         py68_collect_free_names(source, function, node->as.comprehension.elt,
                                 &bound, &free_names);
@@ -764,19 +837,21 @@ static Py68Status py68_compile_generator_exp(Py68Allocator *allocator,
                     &bound, &free_names);
         }
     }
+    if (bound.status != PY68_STATUS_OK) return bound.status;
+    if (free_names.status != PY68_STATUS_OK) return free_names.status;
     if (free_names.overflow) {
         py68_compile_error(error, source, node->location,
                            "generator expression captures too many names");
         return PY68_STATUS_SOURCE_ERROR;
     }
-    py68_symbol_scope_initialize(&scope, node);
+    py68_symbol_scope_initialize(allocator, &scope, node);
     /* Slot 0 is the hidden iterator; a zero-length name is unreachable from
        script code. */
-    status = py68_symbol_scope_add_parameter(allocator, &scope,
+    status = py68_symbol_scope_add_parameter(allocator, &scope, source,
                                              node->location.offset, 0);
     for (index = 0; status == PY68_STATUS_OK && index < free_names.count;
          ++index)
-        status = py68_symbol_scope_add_parameter(allocator, &scope,
+        status = py68_symbol_scope_add_parameter(allocator, &scope, source,
                                                  free_names.offsets[index],
                                                  free_names.lengths[index]);
     for (index = 0; status == PY68_STATUS_OK && index < bound.count; ++index)
@@ -1279,13 +1354,9 @@ static Py68Status py68_compile_statements(Py68Allocator *allocator,
                 if (body_stmt->kind == PY68_AST_PASS)
                     continue;
                 if (body_stmt->kind == PY68_AST_ASSIGN) {
-                    constant.kind = PY68_CONSTANT_STRING;
-                    constant.flags = 0;
-                    constant.integer = 0;
-                    constant.offset = body_stmt->as.assign.name_offset;
-                    constant.length = body_stmt->as.assign.name_length;
-                    status = py68_code_add_constant(allocator, code, constant,
-                                                    &const_index);
+                    status = py68_code_add_identifier_constant(
+                        allocator, code, body_stmt->as.assign.name_offset,
+                        body_stmt->as.assign.name_length, &const_index);
                     if (status != PY68_STATUS_OK) return status;
                     status = py68_emit_u16_op(allocator, code, OP_LOAD_CONST,
                                               const_index);
@@ -1311,13 +1382,10 @@ static Py68Status py68_compile_statements(Py68Allocator *allocator,
                         return PY68_STATUS_INTERNAL_ERROR;
                     }
                     /* key under dict before value for MAP_ADD */
-                    constant.kind = PY68_CONSTANT_STRING;
-                    constant.flags = 0;
-                    constant.integer = 0;
-                    constant.offset = body_stmt->as.function_def.name_offset;
-                    constant.length = body_stmt->as.function_def.name_length;
-                    status = py68_code_add_constant(allocator, code, constant,
-                                                    &const_index);
+                    status = py68_code_add_identifier_constant(
+                        allocator, code,
+                        body_stmt->as.function_def.name_offset,
+                        body_stmt->as.function_def.name_length, &const_index);
                     if (status != PY68_STATUS_OK) return status;
                     status = py68_emit_u16_op(allocator, code, OP_LOAD_CONST,
                                               const_index);
@@ -1369,13 +1437,9 @@ static Py68Status py68_compile_statements(Py68Allocator *allocator,
                     "class body only allows pass, assignment, and def");
                 return PY68_STATUS_SOURCE_ERROR;
             }
-            constant.kind = PY68_CONSTANT_STRING;
-            constant.flags = 0;
-            constant.integer = 0;
-            constant.offset = statement->as.class_def.name_offset;
-            constant.length = statement->as.class_def.name_length;
-            status = py68_code_add_constant(allocator, code, constant,
-                                            &const_index);
+            status = py68_code_add_identifier_constant(
+                allocator, code, statement->as.class_def.name_offset,
+                statement->as.class_def.name_length, &const_index);
             if (status != PY68_STATUS_OK) return status;
             status = py68_emit_u16_op(allocator, code, OP_LOAD_CONST,
                                       const_index);
