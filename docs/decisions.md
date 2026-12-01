@@ -9,15 +9,19 @@
   count and UTF-8 validity. Core `len`, indexing, slicing, iteration,
   unpacking, `ord`, and `chr` operate on Unicode scalar values. `\xHH`,
   `\uHHHH`, and `\UHHHHHHHH` literals encode the represented scalar as UTF-8.
-  Malformed UTF-8 is rejected by code-point operations. Unicode casing,
-  classification, identifiers, surrogate values, and `bytes` remain
-  unsupported until their own semantics are implemented.
+  Malformed UTF-8 is rejected by code-point operations. Case conversion and
+  string classification use generated Unicode 16.0.0 data, including full
+  case mappings and contextual final sigma. `str.isidentifier()` recognizes
+  Unicode identifier characters, but source-code identifiers remain
+  ASCII-only. Other string methods are still only partly Unicode-aware;
+  surrogate values and `bytes` remain unsupported.
 - Alternatives considered: locale-sensitive C wide-character APIs; store
   fixed-width code points, increasing string memory use on Amiga.
 - Consequences: Byte lengths remain distinct from Python-visible lengths.
-  Most string methods still have byte/ASCII behavior and must be migrated.
-  Unicode mapping/classification data must be portable and independent of
-  host locale.
+  Several string methods still have byte/ASCII behavior and must be migrated.
+  Unicode mapping/classification data is checked in and independent of host
+  locale. Regenerating it requires Python with Unicode 16.0.0 data and
+  `regex==2.5.162`; `regex` is not a runtime dependency.
 
 ## D-0050: Exception types with kind-tag bridge
 

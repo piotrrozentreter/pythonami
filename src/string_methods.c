@@ -7,6 +7,7 @@
 #include "py68k_runtime.h"
 #include "py68k_string.h"
 #include "py68k_tuple.h"
+#include "unicode_data.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -22,31 +23,6 @@ static void py68_sm_error(Py68Runtime *runtime, Py68ErrorKind kind,
     py68_error_set(&runtime->error, kind, location, NULL, message);
 }
 
-static int py68_sm_is_upper(unsigned char c)
-{
-    return c >= (unsigned char)'A' && c <= (unsigned char)'Z';
-}
-
-static int py68_sm_is_lower(unsigned char c)
-{
-    return c >= (unsigned char)'a' && c <= (unsigned char)'z';
-}
-
-static int py68_sm_is_alpha(unsigned char c)
-{
-    return py68_sm_is_upper(c) || py68_sm_is_lower(c);
-}
-
-static int py68_sm_is_digit(unsigned char c)
-{
-    return c >= (unsigned char)'0' && c <= (unsigned char)'9';
-}
-
-static int py68_sm_is_alnum(unsigned char c)
-{
-    return py68_sm_is_alpha(c) || py68_sm_is_digit(c);
-}
-
 static int py68_sm_is_space(unsigned char c)
 {
     return c == (unsigned char)' ' || c == (unsigned char)'\t' ||
@@ -54,21 +30,185 @@ static int py68_sm_is_space(unsigned char c)
            c == (unsigned char)'\f' || c == (unsigned char)'\v';
 }
 
-static int py68_sm_is_printable(unsigned char c)
+static Py68U16 py68_sm_unicode_properties(Py68U32 codepoint)
 {
-    return c >= (unsigned char)0x20 && c <= (unsigned char)0x7e;
+    Py68U32 low = 0;
+    Py68U32 high = (Py68U32)PY68_UNICODE_RANGE_COUNT;
+    while (low < high) {
+        Py68U32 middle = low + (high - low) / 2;
+        const Py68UnicodeRange *range = &py68_unicode_ranges[middle];
+        if (codepoint < range->first)
+            high = middle;
+        else if (codepoint > range->last)
+            low = middle + 1;
+        else
+            return range->properties;
+    }
+    return 0;
 }
 
-static unsigned char py68_sm_to_upper(unsigned char c)
+static const Py68UnicodeMapping *py68_sm_unicode_mapping(Py68U32 codepoint,
+                                                          int mode)
 {
-    if (py68_sm_is_lower(c)) return (unsigned char)(c - 32);
-    return c;
+    const Py68UnicodeMapping *mappings;
+    Py68U32 count;
+    Py68U32 low = 0;
+    Py68U32 high;
+    if (mode == 0) {
+        mappings = py68_unicode_upper_mappings;
+        count = (Py68U32)PY68_UNICODE_UPPER_MAPPING_COUNT;
+    } else if (mode == 1) {
+        mappings = py68_unicode_lower_mappings;
+        count = (Py68U32)PY68_UNICODE_LOWER_MAPPING_COUNT;
+    } else if (mode == 2) {
+        mappings = py68_unicode_title_mappings;
+        count = (Py68U32)PY68_UNICODE_TITLE_MAPPING_COUNT;
+    } else {
+        mappings = py68_unicode_casefold_mappings;
+        count = (Py68U32)PY68_UNICODE_CASEFOLD_MAPPING_COUNT;
+    }
+    high = count;
+    while (low < high) {
+        Py68U32 middle = low + (high - low) / 2;
+        if (codepoint < mappings[middle].codepoint)
+            high = middle;
+        else if (codepoint > mappings[middle].codepoint)
+            low = middle + 1;
+        else
+            return &mappings[middle];
+    }
+    return NULL;
 }
 
-static unsigned char py68_sm_to_lower(unsigned char c)
+static const Py68U32 *py68_sm_unicode_mapping_values(int mode)
 {
-    if (py68_sm_is_upper(c)) return (unsigned char)(c + 32);
-    return c;
+    if (mode == 0) return py68_unicode_upper_values;
+    if (mode == 1) return py68_unicode_lower_values;
+    if (mode == 2) return py68_unicode_title_values;
+    return py68_unicode_casefold_values;
+}
+
+static int py68_sm_is_final_sigma(Py68String *string, Py68U32 next_offset,
+                                  int preceded_by_cased)
+{
+    Py68U32 codepoint;
+    if (!preceded_by_cased) return 0;
+    while (next_offset < string->length) {
+        Py68U16 properties;
+        if (py68_string_next_codepoint(string, &next_offset, &codepoint) !=
+            PY68_STATUS_OK)
+            return 0;
+        properties = py68_sm_unicode_properties(codepoint);
+        if ((properties & PY68_UNICODE_CASE_IGNORABLE) == 0)
+            return (properties & PY68_UNICODE_CASED) == 0;
+    }
+    return 1;
+}
+
+static Py68U32 py68_sm_utf8_width(Py68U32 codepoint)
+{
+    if (codepoint <= 0x7f) return 1;
+    if (codepoint <= 0x7ff) return 2;
+    if (codepoint <= 0xffff) return 3;
+    return 4;
+}
+
+static Py68Status py68_sm_append_codepoint(Py68U32 codepoint, char *buffer,
+                                           Py68U32 capacity,
+                                           Py68U32 *length)
+{
+    Py68U32 width = py68_sm_utf8_width(codepoint);
+    if (*length > (Py68U32)~(Py68U32)0 - width)
+        return PY68_STATUS_MEMORY_ERROR;
+    if (buffer != NULL) {
+        if (*length > capacity || width > capacity - *length)
+            return PY68_STATUS_INTERNAL_ERROR;
+        py68_string_encode_codepoint(codepoint, buffer + *length);
+    }
+    *length += width;
+    return PY68_STATUS_OK;
+}
+
+static Py68Status py68_sm_case_pass(Py68String *self, int mode, char *buffer,
+                                    Py68U32 *length)
+{
+    Py68U32 byte_offset = 0;
+    Py68U32 output_length = 0;
+    Py68U32 codepoint_index = 0;
+    Py68U32 codepoint;
+    int previous_cased = 0;
+    int title_previous_cased = 0;
+    while (byte_offset < self->length) {
+        Py68U32 next_offset;
+        Py68U16 properties;
+        int preceded_by_cased = previous_cased;
+        int mapping_mode = mode;
+        const Py68UnicodeMapping *mapping;
+        const Py68U32 *values;
+        Py68U32 item;
+        if (py68_string_next_codepoint(self, &byte_offset, &codepoint) !=
+            PY68_STATUS_OK)
+            return PY68_STATUS_SOURCE_ERROR;
+        next_offset = byte_offset;
+        properties = py68_sm_unicode_properties(codepoint);
+        if (mode == 2) {
+            mapping_mode = codepoint_index == 0 ? 2 : 1;
+        } else if (mode == 3) {
+            if ((properties & (PY68_UNICODE_UPPER | PY68_UNICODE_TITLE)) != 0)
+                mapping_mode = 1;
+            else if ((properties & PY68_UNICODE_LOWER) != 0)
+                mapping_mode = 0;
+            else
+                mapping_mode = -1;
+        } else if (mode == 5) {
+            if ((properties & PY68_UNICODE_CASED) == 0) {
+                mapping_mode = -1;
+            } else {
+                mapping_mode = title_previous_cased ? 1 : 2;
+            }
+        }
+
+        if (mapping_mode == -1) {
+            if (py68_sm_append_codepoint(codepoint, buffer, *length,
+                                         &output_length) != PY68_STATUS_OK)
+                return buffer == NULL ? PY68_STATUS_MEMORY_ERROR
+                                      : PY68_STATUS_INTERNAL_ERROR;
+        } else if (mapping_mode == 1 && codepoint == 0x03a3 &&
+                   py68_sm_is_final_sigma(self, next_offset,
+                                          preceded_by_cased)) {
+            if (py68_sm_append_codepoint(0x03c2, buffer, *length,
+                                         &output_length) != PY68_STATUS_OK)
+                return buffer == NULL ? PY68_STATUS_MEMORY_ERROR
+                                      : PY68_STATUS_INTERNAL_ERROR;
+        } else {
+            mapping = py68_sm_unicode_mapping(codepoint, mapping_mode);
+            if (mapping == NULL) {
+                if (py68_sm_append_codepoint(codepoint, buffer, *length,
+                                             &output_length) != PY68_STATUS_OK)
+                    return buffer == NULL ? PY68_STATUS_MEMORY_ERROR
+                                          : PY68_STATUS_INTERNAL_ERROR;
+            } else {
+                values = py68_sm_unicode_mapping_values(mapping_mode);
+                for (item = 0; item < mapping->length; ++item) {
+                    if (py68_sm_append_codepoint(
+                            values[mapping->offset + item], buffer, *length,
+                            &output_length) != PY68_STATUS_OK)
+                        return buffer == NULL ? PY68_STATUS_MEMORY_ERROR
+                                              : PY68_STATUS_INTERNAL_ERROR;
+                }
+            }
+        }
+        if ((properties & PY68_UNICODE_CASED) != 0) {
+            previous_cased = 1;
+        } else if ((properties & PY68_UNICODE_CASE_IGNORABLE) == 0) {
+            previous_cased = 0;
+        }
+        if (mode == 5)
+            title_previous_cased = (properties & PY68_UNICODE_CASED) != 0;
+        ++codepoint_index;
+    }
+    *length = output_length;
+    return PY68_STATUS_OK;
 }
 
 static int py68_sm_require_string(Py68Runtime *runtime, Py68Value value,
@@ -220,47 +360,21 @@ static Py68Status py68_sm_map_case(Py68Runtime *runtime, Py68String *self,
                                    int mode, Py68Value *result)
 {
     char *buffer;
-    Py68U32 index;
+    Py68U32 length = 0;
     Py68String *out;
     Py68Status status;
-    int previous_cased = 0;
-    buffer = (char *)py68_alloc(&runtime->allocator, PY68_MEM_TEMP,
-                                self->length + 1);
+    if (!py68_sm_valid_text(runtime, self)) return PY68_STATUS_RUNTIME_ERROR;
+    status = py68_sm_case_pass(self, mode, NULL, &length);
+    if (status != PY68_STATUS_OK) return status;
+    if (length == (Py68U32)~(Py68U32)0) return PY68_STATUS_MEMORY_ERROR;
+    buffer = (char *)py68_alloc(&runtime->allocator, PY68_MEM_TEMP, length + 1);
     if (buffer == NULL) return PY68_STATUS_MEMORY_ERROR;
-    for (index = 0; index < self->length; ++index) {
-        unsigned char c = (unsigned char)self->data[index];
-        if (mode == 0) {
-            buffer[index] = (char)py68_sm_to_upper(c);
-        } else if (mode == 1) {
-            buffer[index] = (char)py68_sm_to_lower(c);
-        } else if (mode == 2) {
-            if (index == 0)
-                buffer[index] = (char)py68_sm_to_upper(c);
-            else
-                buffer[index] = (char)py68_sm_to_lower(c);
-        } else if (mode == 3) {
-            if (py68_sm_is_upper(c))
-                buffer[index] = (char)py68_sm_to_lower(c);
-            else if (py68_sm_is_lower(c))
-                buffer[index] = (char)py68_sm_to_upper(c);
-            else
-                buffer[index] = (char)c;
-        } else {
-            if (py68_sm_is_alpha(c)) {
-                if (!previous_cased)
-                    buffer[index] = (char)py68_sm_to_upper(c);
-                else
-                    buffer[index] = (char)py68_sm_to_lower(c);
-                previous_cased = 1;
-            } else {
-                buffer[index] = (char)c;
-                previous_cased = 0;
-            }
-        }
+    status = py68_sm_case_pass(self, mode, buffer, &length);
+    if (status == PY68_STATUS_OK) {
+        buffer[length] = '\0';
+        status = py68_string_new_copy(runtime, buffer, length, &out);
     }
-    buffer[self->length] = '\0';
-    status = py68_string_new_copy(runtime, buffer, self->length, &out);
-    py68_free(&runtime->allocator, PY68_MEM_TEMP, buffer, self->length + 1);
+    py68_free(&runtime->allocator, PY68_MEM_TEMP, buffer, length + 1);
     if (status != PY68_STATUS_OK) return status;
     *result = py68_value_from_object(&out->base);
     return PY68_STATUS_OK;
@@ -290,7 +404,11 @@ Py68Status py68_attr_string_casefold(Py68Runtime *runtime,
                                      Py68U16 argument_count,
                                      Py68Value *arguments, Py68Value *result)
 {
-    return py68_attr_string_lower(runtime, argument_count, arguments, result);
+    Py68String *self;
+    if (py68_sm_require_self(runtime, argument_count, arguments, 1, 1, &self) !=
+        PY68_STATUS_OK)
+        return PY68_STATUS_RUNTIME_ERROR;
+    return py68_sm_map_case(runtime, self, 4, result);
 }
 
 Py68Status py68_attr_string_capitalize(Py68Runtime *runtime,
@@ -322,7 +440,7 @@ Py68Status py68_attr_string_title(Py68Runtime *runtime, Py68U16 argument_count,
     if (py68_sm_require_self(runtime, argument_count, arguments, 1, 1, &self) !=
         PY68_STATUS_OK)
         return PY68_STATUS_RUNTIME_ERROR;
-    return py68_sm_map_case(runtime, self, 4, result);
+    return py68_sm_map_case(runtime, self, 5, result);
 }
 
 static Py68Status py68_sm_parse_sub_range(Py68Runtime *runtime,
@@ -1555,7 +1673,9 @@ static Py68Status py68_sm_classifier(Py68Runtime *runtime,
                                      int kind)
 {
     Py68String *self;
-    Py68U32 index;
+    Py68U32 byte_offset = 0;
+    Py68U32 codepoint_index = 0;
+    Py68U32 codepoint;
     int cased = 0;
     int previous_cased = 0;
     int ok = 1;
@@ -1572,52 +1692,72 @@ static Py68Status py68_sm_classifier(Py68Runtime *runtime,
         *result = py68_value_bool(0);
         return PY68_STATUS_OK;
     }
-    for (index = 0; index < self->length; ++index) {
-        unsigned char c = (unsigned char)self->data[index];
+    if (kind != 2 && !py68_sm_valid_text(runtime, self))
+        return PY68_STATUS_RUNTIME_ERROR;
+    if (kind == 2) {
+        Py68U32 index;
+        for (index = 0; index < self->length; ++index) {
+            if ((Py68U8)self->data[index] >= 128) {
+                *result = py68_value_bool(0);
+                return PY68_STATUS_OK;
+            }
+        }
+        *result = py68_value_bool(1);
+        return PY68_STATUS_OK;
+    }
+    while (byte_offset < self->length) {
+        Py68U16 properties;
+        if (py68_string_next_codepoint(self, &byte_offset, &codepoint) !=
+            PY68_STATUS_OK)
+            return PY68_STATUS_RUNTIME_ERROR;
+        properties = py68_sm_unicode_properties(codepoint);
         if (kind == 0) {
-            if (!py68_sm_is_alnum(c)) ok = 0;
+            if ((properties & (PY68_UNICODE_ALPHA | PY68_UNICODE_DECIMAL |
+                               PY68_UNICODE_DIGIT | PY68_UNICODE_NUMERIC)) == 0)
+                ok = 0;
         } else if (kind == 1) {
-            if (!py68_sm_is_alpha(c)) ok = 0;
-        } else if (kind == 2) {
-            if (c >= 128) ok = 0;
-        } else if (kind == 3 || kind == 4 || kind == 7) {
-            if (!py68_sm_is_digit(c)) ok = 0;
+            if ((properties & PY68_UNICODE_ALPHA) == 0) ok = 0;
+        } else if (kind == 3) {
+            if ((properties & PY68_UNICODE_DECIMAL) == 0) ok = 0;
+        } else if (kind == 4) {
+            if ((properties & PY68_UNICODE_DIGIT) == 0) ok = 0;
+        } else if (kind == 7) {
+            if ((properties & PY68_UNICODE_NUMERIC) == 0) ok = 0;
         } else if (kind == 5) {
-            if (index == 0) {
-                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                      c == '_'))
-                    ok = 0;
-            } else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                         (c >= '0' && c <= '9') || c == '_')) {
+            if (codepoint_index == 0) {
+                if ((properties & PY68_UNICODE_ID_START) == 0) ok = 0;
+            } else if ((properties & PY68_UNICODE_ID_CONTINUE) == 0) {
                 ok = 0;
             }
         } else if (kind == 6) {
-            if (py68_sm_is_upper(c))
-                ok = 0;
-            else if (py68_sm_is_lower(c))
+            if ((properties & PY68_UNICODE_CASED) != 0) {
                 cased = 1;
+                if ((properties & PY68_UNICODE_LOWER) == 0) ok = 0;
+            }
         } else if (kind == 8) {
-            if (py68_sm_is_lower(c))
-                ok = 0;
-            else if (py68_sm_is_upper(c))
+            if ((properties & PY68_UNICODE_CASED) != 0) {
                 cased = 1;
+                if ((properties & PY68_UNICODE_UPPER) == 0) ok = 0;
+            }
         } else if (kind == 9) {
-            if (!py68_sm_is_printable(c)) ok = 0;
+            if ((properties & PY68_UNICODE_PRINTABLE) == 0) ok = 0;
         } else if (kind == 10) {
-            if (!py68_sm_is_space(c)) ok = 0;
+            if ((properties & PY68_UNICODE_SPACE) == 0) ok = 0;
         } else if (kind == 11) {
-            if (py68_sm_is_upper(c)) {
-                if (previous_cased) ok = 0;
-                cased = 1;
-                previous_cased = 1;
-            } else if (py68_sm_is_lower(c)) {
-                if (!previous_cased) ok = 0;
+            if ((properties & PY68_UNICODE_CASED) != 0) {
+                if (previous_cased) {
+                    if ((properties & PY68_UNICODE_LOWER) == 0) ok = 0;
+                } else if ((properties & (PY68_UNICODE_UPPER |
+                                          PY68_UNICODE_TITLE)) == 0) {
+                    ok = 0;
+                }
                 cased = 1;
                 previous_cased = 1;
             } else {
                 previous_cased = 0;
             }
         }
+        ++codepoint_index;
         if (!ok) break;
     }
     if (kind == 6 || kind == 8 || kind == 11) {

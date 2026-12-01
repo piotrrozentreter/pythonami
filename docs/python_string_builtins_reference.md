@@ -515,7 +515,8 @@ len('e\u0301')                  # 2, e plus combining accent
 
 - `format`, `format_map`, f-strings
 - `encode`, byte conversion
-- Full Unicode mappings and classifications
+- Unicode identifiers in the tokenizer and parser; remaining Unicode method
+  semantics
 - Exact `repr` and `ascii` escaping
 - `eval`, `exec`, and `compile`, if needed
 
@@ -545,9 +546,11 @@ len('e\u0301')                  # 2, e plus combining accent
 ```
 
 Notes: core Unicode scalar operations (`len`, indexing, slicing, iteration,
-`ord`, and `chr`) are implemented by D-0051. Search bounds/results, replacement
-boundaries, and padding widths use code points. Other string methods remain
-incomplete: casefold/classifiers are ASCII-only.
+`ord`, and `chr`), full case mappings, and classifiers are implemented using
+Unicode 16.0.0 data. `str.isidentifier()` recognizes Unicode names, but the
+source tokenizer still accepts ASCII identifiers only. Search bounds/results,
+replacement boundaries, padding widths, and tab columns use code points;
+other string methods remain partly byte/ASCII-oriented.
 `encode` is deferred until `bytes` exists. `format` / `format_map` are deferred
 as methods; minimal builtin `format(value, spec)` covers int padding.
 `maketrans` is a builtin (no `str` type object).

@@ -29,7 +29,8 @@ Process coverage now includes repeated `os.system` launches with native exit-sta
 - `tests/language/classes/test_classes.py` — host fixture coverage for Level 0.8 class creation, single inheritance, instance attributes, bound methods, `isinstance` / `issubclass`, builtin exception matching, and a user-defined exception subclass. This fixture passed in the `make language-test` host run on 2026-10-06; this run does not verify Amiga execution.
 - `tests/language/strings/` — concat, Unicode code-point length/index/slice,
   iteration, unpacking, `\x`/`\u`/`\U` escapes, `ord`/`chr`, Unicode search
-  ranges, replacement boundaries and padding, falsy empty
+  ranges, full case mappings and Unicode classifiers, replacement boundaries
+  and padding, falsy empty
   strings, `str`/`int` conversions, partial string-method behavior, text builtins
   (`repr`/`format`/`maketrans`, `all`/`any`, `sum`, …), and restricted
   f-strings (`!s`/`!r`/`!a`, `:04d`, `{{`/`}}`).

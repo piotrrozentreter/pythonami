@@ -157,7 +157,7 @@ static int py68_string_read_hex(const char *data, Py68U32 length,
     return 1;
 }
 
-static Py68U32 py68_string_encode_utf8(Py68U32 codepoint, char *buffer)
+Py68U32 py68_string_encode_codepoint(Py68U32 codepoint, char *buffer)
 {
     if (codepoint <= 0x7f) {
         buffer[0] = (char)codepoint;
@@ -190,7 +190,7 @@ Py68Status py68_string_new_from_codepoint(Py68Runtime *runtime,
     if (codepoint > 0x10ffff ||
         (codepoint >= 0xd800 && codepoint <= 0xdfff))
         return PY68_STATUS_SOURCE_ERROR;
-    length = py68_string_encode_utf8(codepoint, buffer);
+    length = py68_string_encode_codepoint(codepoint, buffer);
     return py68_string_new_copy(runtime, buffer, length, result);
 }
 
@@ -225,6 +225,22 @@ Py68Status py68_string_codepoint_at(Py68String *string, Py68U32 index,
                                      codepoint, &width))
             return PY68_STATUS_SOURCE_ERROR;
     }
+    return PY68_STATUS_OK;
+}
+
+Py68Status py68_string_next_codepoint(Py68String *string,
+                                      Py68U32 *byte_offset,
+                                      Py68U32 *codepoint)
+{
+    Py68U32 width;
+    if (string == NULL || byte_offset == NULL || codepoint == NULL)
+        return PY68_STATUS_INTERNAL_ERROR;
+    if (!string->utf8_valid || *byte_offset >= string->length)
+        return PY68_STATUS_SOURCE_ERROR;
+    if (!py68_string_decode_utf8(string->data, string->length, *byte_offset,
+                                 codepoint, &width))
+        return PY68_STATUS_SOURCE_ERROR;
+    *byte_offset += width;
     return PY68_STATUS_OK;
 }
 
@@ -267,7 +283,7 @@ Py68Status py68_string_new_from_escaped(Py68Runtime *runtime, const char *data,
                 py68_free(&runtime->allocator, PY68_MEM_TEMP, buffer, capacity);
                 return PY68_STATUS_SOURCE_ERROR;
             }
-            out += py68_string_encode_utf8(codepoint, buffer + out);
+            out += py68_string_encode_codepoint(codepoint, buffer + out);
         } else if (c == 'u' || c == 'U') {
             Py68U32 codepoint;
             Py68U32 digits = c == 'u' ? 4 : 8;
@@ -278,7 +294,7 @@ Py68Status py68_string_new_from_escaped(Py68Runtime *runtime, const char *data,
                 py68_free(&runtime->allocator, PY68_MEM_TEMP, buffer, capacity);
                 return PY68_STATUS_SOURCE_ERROR;
             }
-            out += py68_string_encode_utf8(codepoint, buffer + out);
+            out += py68_string_encode_codepoint(codepoint, buffer + out);
         } else {
             py68_free(&runtime->allocator, PY68_MEM_TEMP, buffer, capacity);
             return PY68_STATUS_SOURCE_ERROR;

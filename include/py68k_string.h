@@ -30,6 +30,10 @@ Py68Status py68_string_codepoint_length(Py68String *string,
                                         Py68U32 *length);
 Py68Status py68_string_codepoint_at(Py68String *string, Py68U32 index,
                                     Py68U32 *codepoint);
+Py68Status py68_string_next_codepoint(Py68String *string,
+                                      Py68U32 *byte_offset,
+                                      Py68U32 *codepoint);
+Py68U32 py68_string_encode_codepoint(Py68U32 codepoint, char *buffer);
 Py68Status py68_string_byte_offset(Py68String *string, Py68U32 index,
                                     Py68U32 *byte_offset);
 Py68U32 py68_string_hash_bytes(const char *data, Py68U32 length);

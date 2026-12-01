@@ -8,8 +8,10 @@ Symbol analysis classifies names using local, module-global, builtin, and undefi
 
 - Scalars: signed 32-bit `int` (checked overflow), `bool`, `None`, IEEE-754 binary32 `float` (no NaN/Inf; no 68881; integer-only software in `src/float.c`).
 - `str`: UTF-8-backed Unicode scalar strings. `len`, indexing, slicing,
-  iteration, `ord`, and `chr` count and select code points. Unicode-aware
-  string methods and classifications are still in progress.
+  iteration, `ord`, and `chr` count and select code points. Case conversion
+  and classification use Unicode 16.0.0 data; `str.isidentifier()` recognizes
+  Unicode names, although source-code identifiers are still ASCII-only.
+  Other string methods are not yet fully Unicode-aware.
 - `list`, `tuple` (parenthesized displays `()`, `(a,)`, `(a, b)`; assignment
   also accepts unparenthesized expression lists such as `x = 1, 2`), `dict`, `set`.
 - Hashable keys: `None`, `bool`, `int`, `str`, and tuples of hashable items. Lists, dicts, sets, files, functions, and modules are unhashable.
@@ -41,7 +43,7 @@ Module-level `class Name:` or `class Name(Base):` with a single base (default `o
 
 ## Attributes
 
-Limited attribute access on builtin containers remains a static per-type method table (Level 0.3). User instances and types use dict/class lookup as above. Modules still resolve exports in their global table. `list.append` / `list.pop` exist alongside `list_append` / `list_pop`. Dict: `get`, `keys`, `values`, `items`, `pop`. Set: `add`, `remove`, `discard`. Strings: case (`upper`/`lower`/`capitalize`/`swapcase`/`title`/`casefold`), search (`find`/`rfind`/`index`/`rindex`/`count`/`startswith`/`endswith`), trim (`strip`/`lstrip`/`rstrip`/`removeprefix`/`removesuffix`), split/join (`split`/`rsplit`/`splitlines`/`partition`/`rpartition`/`join`), `replace`, align (`center`/`ljust`/`rjust`/`zfill`), `expandtabs`, `translate`, and classifiers (`isalnum`…`isupper`). Search ranges and results, replacement boundaries, padding widths, and tab columns use Unicode code points; other methods are not yet fully Unicode-aware. Methods are positional-only (no kwargs).
+Limited attribute access on builtin containers remains a static per-type method table (Level 0.3). User instances and types use dict/class lookup as above. Modules still resolve exports in their global table. `list.append` / `list.pop` exist alongside `list_append` / `list_pop`. Dict: `get`, `keys`, `values`, `items`, `pop`. Set: `add`, `remove`, `discard`. Strings: case (`upper`/`lower`/`capitalize`/`swapcase`/`title`/`casefold`), search (`find`/`rfind`/`index`/`rindex`/`count`/`startswith`/`endswith`), trim (`strip`/`lstrip`/`rstrip`/`removeprefix`/`removesuffix`), split/join (`split`/`rsplit`/`splitlines`/`partition`/`rpartition`/`join`), `replace`, align (`center`/`ljust`/`rjust`/`zfill`), `expandtabs`, `translate`, and classifiers (`isalnum`…`isupper`). Search ranges and results, replacement boundaries, padding widths, and tab columns use Unicode code points; case conversion and classifiers use Unicode 16.0.0 data. Other methods are not yet fully Unicode-aware. Methods are positional-only (no kwargs).
 
 ## Imports (0.5)
 

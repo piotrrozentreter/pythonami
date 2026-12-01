@@ -5,6 +5,16 @@ abc
 aBc
 Hello World
 abc
+=== Unicode case ===
+STRASSE
+i̇
+strasse
+ος
+áς
+Ος
+Ος
+They'Re Here
+İ
 === search ===
 2
 2
@@ -89,6 +99,16 @@ True
 True
 True
 False
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
 === builtins ===
 65
 A
